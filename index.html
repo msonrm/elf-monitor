@@ -37,6 +37,7 @@ pre{overflow-x:auto;background:var(--pan);border:1px solid var(--line);border-ra
 <section id="lsn" hidden class="card"><h2>待ち受け</h2>
 <p class="mut">独自インターフェースをつかんで、機器から届くデータ（bulk IN）をそのまま表示します。こちらから送るのは、下の送信ボタンを押したときだけです。</p>
 <div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcwpa" class="sec" disabled>CWPA を送る</button><button id="lqt" class="sec" disabled>有効化リクエスト</button><button id="lclr" class="sec" disabled>エンドポイントをリセット</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
+<div class="row"><label><input type="checkbox" id="lauto" checked> ping が届いたら自動ですぐ返す（Apple の姿のときだけ）</label></div>
 <p id="lstat" class="mut">待機中</p><pre id="llog"></pre></section>
 <script>
 {
@@ -77,7 +78,7 @@ document.getElementById('pick').addEventListener('click',async()=>{
   try{const d=await navigator.usb.requestDevice({filters:[]});dev=d;render(d);document.getElementById('lsn').hidden=false;}
   catch(e){fail(e.name==='NotFoundError'?'機器が選ばれませんでした。一覧に出ない場合は、つなぎ直してからもう一度押してください。':`エラー: ${e.name}: ${e.message}`)}
 });
-const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr');
+const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr'),lauto=document.getElementById('lauto');
 const t0={v:0};
 function dump(bytes){let o='';for(let i=0;i<bytes.length;i+=16){const row=bytes.slice(i,i+16);o+=i.toString(16).padStart(4,'0')+'  '+[...row].map(b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(48)+' '+[...row].map(b=>b>=32&&b<127?String.fromCharCode(b):'.').join('')+'\n'}return o}
 const fcc=(b,o)=>b.length>=o+4?String.fromCharCode(b[o+3],b[o+2],b[o+1],b[o]).replace(/[^\x20-\x7e]/g,'.'):'';
@@ -102,6 +103,8 @@ async function listen(){
       const r=await dev.transferIn(ep.endpointNumber,16384);
       if(r.status==='stall'){addLog('STALL（clearHalt して続行）\n');await dev.clearHalt('in',ep.endpointNumber);continue}
       const b=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength);n++;bytes+=b.length;
+      // ping（16B, 'gnip'）が来たら、ログより先にすぐ同じ ping を返す。書き換え口の心配がある Luminary の姿には送らない
+      if(lauto.checked&&outEp&&dev.vendorId===0x05ac&&b.length===16&&b[4]===0x67&&b[5]===0x6e&&b[6]===0x69&&b[7]===0x70)sendPkt('ping（自動）',PING.slice());
       addLog(`#${n} +${((performance.now()-t0.v)/1000).toFixed(2)}s ${b.length}B ${r.status}${kind(b)}\n${dump(b.slice(0,512))}${b.length>512?'  …(512B 以降は省略)\n':''}`);
       lstat.textContent=`待ち受け中（届いた数: ${n}、合計 ${bytes}B）`;
     }catch(e){if(listening)addLog(`エラー: ${e.name}: ${e.message}\n`);break}
@@ -111,7 +114,8 @@ async function listen(){
 }
 lstart.addEventListener('click',listen);
 async function sendPkt(name,bytes){if(!dev||!outEp)return;try{const r=await dev.transferOut(outEp.endpointNumber,bytes);addLog(`→ 送信 +${((performance.now()-t0.v)/1000).toFixed(2)}s ${name} ${r.bytesWritten}B ${r.status} (OUT #${outEp.endpointNumber})\n${dump(bytes)}`)}catch(e){addLog(`→ 送信エラー: ${e.name}: ${e.message}\n`)}}
-lping.addEventListener('click',()=>sendPkt('ping',new Uint8Array([0x10,0,0,0,0x67,0x6e,0x69,0x70,0,0,0,0,1,0,0,0])));
+const PING=new Uint8Array([0x10,0,0,0,0x67,0x6e,0x69,0x70,0,0,0,0,1,0,0,0]);
+lping.addEventListener('click',()=>sendPkt('ping',PING.slice()));
 // SYNC CWPA (qvh doc 3.2.2): len 36 | 'sync' | clockRef 8 (=1) | 'cwpa' | correlation 8 | device clock CFTypeID 8
 function cwpa(){const b=new Uint8Array(36),v=new DataView(b.buffer);v.setUint32(0,36,true);v.setUint32(4,0x73796e63,true);v.setUint32(8,1,true);v.setUint32(16,0x63777061,true);crypto.getRandomValues(b.subarray(20,24));v.setUint32(24,1,true);crypto.getRandomValues(b.subarray(28,32));v.setUint32(32,0x40000000|(v.getUint32(32,true)&0xffff),true);return b}
 lcwpa.addEventListener('click',()=>sendPkt('sync cwpa',cwpa()));
