@@ -35,8 +35,8 @@ pre{overflow-x:auto;background:var(--pan);border:1px solid var(--line);border-ra
 <div class="row"><button id="pick">機器を選ぶ</button><button id="copy" class="sec" hidden>結果をコピー</button></div>
 <div id="out"></div>
 <section id="lsn" hidden class="card"><h2>待ち受け</h2>
-<p class="mut">独自インターフェースをつかんで、機器から届くデータ（bulk IN）をそのまま表示します。こちらからは何も送りません。</p>
-<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
+<p class="mut">独自インターフェースをつかんで、機器から届くデータ（bulk IN）をそのまま表示します。こちらから送るのは「ping を返す」を押したときの 16 バイトだけです。</p>
+<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
 <p id="lstat" class="mut">待機中</p><pre id="llog"></pre></section>
 <script>
 {
@@ -45,7 +45,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const hex=(n,w=4)=>'0x'+Number(n).toString(16).padStart(w,'0');
 const CLS={0:'インターフェースごとに指定',1:'Audio',2:'CDC (通信)',3:'HID',6:'Image (PTP)',7:'Printer',8:'Mass Storage',9:'Hub',10:'CDC Data',13:'Content Security',14:'Video (UVC)',16:'Audio/Video',17:'Billboard',224:'Wireless',239:'Miscellaneous',254:'Application Specific',255:'Vendor Specific (独自)'};
 const cn=c=>`${hex(c,2)} ${CLS[c]||'不明'}`;
-let report='',dev=null,listening=false,logText='';
+let report='',dev=null,listening=false,logText='',outEp=null;
 function verdict(d){
   const cls=new Set([d.deviceClass]);
   for(const c of d.configurations)for(const i of c.interfaces)for(const a of i.alternates)cls.add(a.interfaceClass);
@@ -77,14 +77,16 @@ document.getElementById('pick').addEventListener('click',async()=>{
   try{const d=await navigator.usb.requestDevice({filters:[]});dev=d;render(d);document.getElementById('lsn').hidden=false;}
   catch(e){fail(e.name==='NotFoundError'?'機器が選ばれませんでした。一覧に出ない場合は、つなぎ直してからもう一度押してください。':`エラー: ${e.name}: ${e.message}`)}
 });
-const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy');
+const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping');
 const t0={v:0};
 function dump(bytes){let o='';for(let i=0;i<bytes.length;i+=16){const row=bytes.slice(i,i+16);o+=i.toString(16).padStart(4,'0')+'  '+[...row].map(b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(48)+' '+[...row].map(b=>b>=32&&b<127?String.fromCharCode(b):'.').join('')+'\n'}return o}
+const fcc=(b,o)=>b.length>=o+4?String.fromCharCode(b[o+3],b[o+2],b[o+1],b[o]).replace(/[^\x20-\x7e]/g,'.'):'';
+function kind(b){const t=fcc(b,4);if(!t)return '';const sub=(t==='sync'||t==='asyn')?fcc(b,16):'';return ` [${t}${sub?' '+sub:''}]`}
 function addLog(t){logText+=t;llog.textContent=logText.length>60000?'…(前略)\n'+logText.slice(-60000):logText;lcopy.hidden=false}
 async function listen(){
   if(!dev)return;
   let ifc=null,ep=null;
-  for(const c of dev.configurations)for(const i of c.interfaces)for(const a of i.alternates)if(a.interfaceClass===255&&!ifc){const e=a.endpoints.find(e=>e.direction==='in'&&e.type==='bulk');if(e){ifc={cfg:c.configurationValue,num:i.interfaceNumber,alt:a.alternateSetting};ep=e}}
+  for(const c of dev.configurations)for(const i of c.interfaces)for(const a of i.alternates)if(a.interfaceClass===255&&!ifc){const e=a.endpoints.find(e=>e.direction==='in'&&e.type==='bulk');if(e){ifc={cfg:c.configurationValue,num:i.interfaceNumber,alt:a.alternateSetting};ep=e;outEp=a.endpoints.find(e=>e.direction==='out'&&e.type==='bulk')||null}}
   if(!ifc)return lstat.textContent='bulk IN を持つ独自インターフェースが見つかりません。';
   try{
     if(!dev.opened)await dev.open();
@@ -92,7 +94,7 @@ async function listen(){
     await dev.claimInterface(ifc.num);
     if(ifc.alt)await dev.selectAlternateInterface(ifc.num,ifc.alt);
   }catch(e){return lstat.textContent=`つかめませんでした: ${e.name}: ${e.message}`}
-  listening=true;lstart.disabled=true;lstop.disabled=false;t0.v=performance.now();
+  listening=true;lstart.disabled=true;lstop.disabled=false;lping.disabled=!outEp;t0.v=performance.now();
   let n=0,bytes=0;lstat.textContent=`インターフェース ${ifc.num} の IN #${ep.endpointNumber} を待ち受け中（届いた数: 0）`;
   addLog(`--- 待ち受け開始 ${new Date().toLocaleTimeString()} (iface ${ifc.num}, IN #${ep.endpointNumber}) ---\n`);
   while(listening){
@@ -100,14 +102,15 @@ async function listen(){
       const r=await dev.transferIn(ep.endpointNumber,16384);
       if(r.status==='stall'){addLog('STALL（clearHalt して続行）\n');await dev.clearHalt('in',ep.endpointNumber);continue}
       const b=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength);n++;bytes+=b.length;
-      addLog(`#${n} +${((performance.now()-t0.v)/1000).toFixed(2)}s ${b.length}B ${r.status}\n${dump(b.slice(0,512))}${b.length>512?'  …(512B 以降は省略)\n':''}`);
+      addLog(`#${n} +${((performance.now()-t0.v)/1000).toFixed(2)}s ${b.length}B ${r.status}${kind(b)}\n${dump(b.slice(0,512))}${b.length>512?'  …(512B 以降は省略)\n':''}`);
       lstat.textContent=`待ち受け中（届いた数: ${n}、合計 ${bytes}B）`;
     }catch(e){if(listening)addLog(`エラー: ${e.name}: ${e.message}\n`);break}
   }
-  listening=false;lstart.disabled=false;lstop.disabled=true;
+  listening=false;lstart.disabled=false;lstop.disabled=true;lping.disabled=true;
   if(!n)lstat.textContent='止めました。機器からは何も届きませんでした（こちらから話しかけるまで黙っている型かもしれません）。';
 }
 lstart.addEventListener('click',listen);
+lping.addEventListener('click',async()=>{if(!dev||!outEp)return;const ping=new Uint8Array([0x10,0,0,0,0x67,0x6e,0x69,0x70,0,0,0,0,1,0,0,0]);try{const r=await dev.transferOut(outEp.endpointNumber,ping);addLog(`→ 送信 +${((performance.now()-t0.v)/1000).toFixed(2)}s ping ${r.bytesWritten}B ${r.status} (OUT #${outEp.endpointNumber})\n`)}catch(e){addLog(`→ 送信エラー: ${e.name}: ${e.message}\n`)}});
 lstop.addEventListener('click',async()=>{listening=false;try{await dev.close()}catch(e){}lstat.textContent+=' → 止めました';addLog('--- 停止 ---\n')});
 lcopy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText);lcopy.textContent='コピーしました'}catch(e){lcopy.textContent='コピーできませんでした'}});
 copyBtn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report);copyBtn.textContent='コピーしました'}catch(e){copyBtn.textContent='コピーできませんでした'}});
