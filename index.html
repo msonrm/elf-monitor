@@ -36,7 +36,7 @@ pre{overflow-x:auto;background:var(--pan);border:1px solid var(--line);border-ra
 <div id="out"></div>
 <section id="lsn" hidden class="card"><h2>待ち受け</h2>
 <p class="mut">独自インターフェースをつかんで、機器から届くデータ（bulk IN）をそのまま表示します。こちらから送るのは、下の送信ボタンを押したときだけです。</p>
-<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcwpa" class="sec" disabled>CWPA を送る</button><button id="lqt" class="sec" disabled>有効化リクエスト</button><button id="lclr" class="sec" disabled>エンドポイントをリセット</button><button id="lhp" class="sec" disabled>HPD1/HPA1 を送る</button><button id="lcwpatest" class="sec" disabled>CWPA を送って返事を見る</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
+<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcwpa" class="sec" disabled>CWPA を送る</button><button id="lqt" class="sec" disabled>有効化リクエスト</button><button id="lclr" class="sec" disabled>エンドポイントをリセット</button><button id="lhp" class="sec" disabled>HPD1/HPA1 を送る</button><button id="lcwpatest" class="sec" disabled>CWPA を送って返事を見る</button><button id="lseq" class="sec" disabled>正しい順で送る (HPD1→HPA1→CWPA)</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
 <div class="row"><label><input type="checkbox" id="lauto" checked> ping が届いたら自動ですぐ返す（Apple の姿のときだけ）</label></div>
 <p id="lstat" class="mut">待機中</p><pre id="llog"></pre></section>
 <script>
@@ -78,7 +78,7 @@ document.getElementById('pick').addEventListener('click',async()=>{
   try{const d=await navigator.usb.requestDevice({filters:[]});dev=d;render(d);document.getElementById('lsn').hidden=false;}
   catch(e){fail(e.name==='NotFoundError'?'機器が選ばれませんでした。一覧に出ない場合は、つなぎ直してからもう一度押してください。':`エラー: ${e.name}: ${e.message}`)}
 });
-const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr'),lauto=document.getElementById('lauto'),lhp=document.getElementById('lhp'),lcwpatest=document.getElementById('lcwpatest');
+const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr'),lauto=document.getElementById('lauto'),lhp=document.getElementById('lhp'),lcwpatest=document.getElementById('lcwpatest'),lseq=document.getElementById('lseq');
 const t0={v:0};const rx={n:0,reply:false};
 function dump(bytes){let o='';for(let i=0;i<bytes.length;i+=16){const row=bytes.slice(i,i+16);o+=i.toString(16).padStart(4,'0')+'  '+[...row].map(b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(48)+' '+[...row].map(b=>b>=32&&b<127?String.fromCharCode(b):'.').join('')+'\n'}return o}
 const fcc=(b,o)=>b.length>=o+4?String.fromCharCode(b[o+3],b[o+2],b[o+1],b[o]).replace(/[^\x20-\x7e]/g,'.'):'';
@@ -95,7 +95,7 @@ async function listen(){
     await dev.claimInterface(ifc.num);
     if(ifc.alt)await dev.selectAlternateInterface(ifc.num,ifc.alt);
   }catch(e){return lstat.textContent=`つかめませんでした: ${e.name}: ${e.message}`}
-  curIn=ep.endpointNumber;listening=true;lstart.disabled=true;lstop.disabled=false;lping.disabled=!outEp;lcwpa.disabled=!outEp;lqt.disabled=false;lclr.disabled=false;lhp.disabled=!outEp||dev.vendorId!==0x05ac;lcwpatest.disabled=!outEp||dev.vendorId!==0x05ac;t0.v=performance.now();
+  curIn=ep.endpointNumber;listening=true;lstart.disabled=true;lstop.disabled=false;lping.disabled=!outEp;lcwpa.disabled=!outEp;lqt.disabled=false;lclr.disabled=false;lhp.disabled=!outEp||dev.vendorId!==0x05ac;lcwpatest.disabled=!outEp||dev.vendorId!==0x05ac;lseq.disabled=!outEp||dev.vendorId!==0x05ac;t0.v=performance.now();
   let n=0,bytes=0;lstat.textContent=`インターフェース ${ifc.num} の IN #${ep.endpointNumber} を待ち受け中（届いた数: 0）`;
   addLog(`--- 待ち受け開始 ${new Date().toLocaleTimeString()} (iface ${ifc.num}, IN #${ep.endpointNumber}) ---\n`);
   while(listening){
@@ -109,7 +109,7 @@ async function listen(){
       lstat.textContent=`待ち受け中（届いた数: ${n}、合計 ${bytes}B）`;
     }catch(e){if(listening)addLog(`エラー: ${e.name}: ${e.message}\n`);break}
   }
-  listening=false;lstart.disabled=false;lstop.disabled=true;lping.disabled=true;lcwpa.disabled=true;lqt.disabled=true;lclr.disabled=true;lhp.disabled=true;lcwpatest.disabled=true;
+  listening=false;lstart.disabled=false;lstop.disabled=true;lping.disabled=true;lcwpa.disabled=true;lqt.disabled=true;lclr.disabled=true;lhp.disabled=true;lcwpatest.disabled=true;lseq.disabled=true;
   if(!n)lstat.textContent='止めました。機器からは何も届きませんでした（こちらから話しかけるまで黙っている型かもしれません）。';
 }
 lstart.addEventListener('click',listen);
@@ -125,6 +125,7 @@ lping.addEventListener('click',()=>sendPkt('ping',PING.slice()));
 function cwpa(){const b=new Uint8Array(36),v=new DataView(b.buffer);v.setUint32(0,36,true);v.setUint32(4,0x73796e63,true);v.setUint32(8,1,true);v.setUint32(16,0x63777061,true);crypto.getRandomValues(b.subarray(20,24));v.setUint32(24,1,true);crypto.getRandomValues(b.subarray(28,32));v.setUint32(32,0x40000000|(v.getUint32(32,true)&0xffff),true);return b}
 lcwpa.addEventListener('click',()=>sendPkt('sync cwpa',cwpa()));
 const ts=()=>`+${((performance.now()-t0.v)/1000).toFixed(2)}s`;
+lseq.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac||!outEp)return;const d1=()=>new Promise(r=>setTimeout(r,120));rx.reply=false;const before=rx.n;addLog(`--- 正しい順テスト ${ts()}: ping→HPD1→HPA1→CWPA を順に送ります ---\n`);await sendPkt('ping',PING.slice());await d1();await sendPkt('asyn hpd1',HPD1.slice());await d1();await sendPkt('asyn hpa1',HPA1.slice());await d1();await sendPkt('sync cwpa',cwpa());setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`\u2605 結果: 返事あり（rply を受信）！新規 ${got} 件 ${ts()}\n`:`結果: 新規 ${got} 件届きました（rply ではない）。ログ確認 ${ts()}\n`):`結果: 3秒待っても返事なし ${ts()}\n`)},3000);});
 lcwpatest.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac||!outEp)return;rx.reply=false;const before=rx.n;addLog(`--- CWPA テスト ${ts()}: ping→CWPA を送って 2.5 秒待ちます ---\n`);await sendPkt('ping',PING.slice());await new Promise(r=>setTimeout(r,150));await sendPkt('sync cwpa',cwpa());setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`\u2605 CWPA テスト結果: 返事あり（rply を受信）。新規 ${got} 件 ${ts()}\n`:`CWPA テスト結果: 新規 ${got} 件届きました（rply ではない）。上のログを確認 ${ts()}\n`):`CWPA テスト結果: 2.5 秒待っても返事なし ${ts()}\n`)},2500);});
 // qvh activator.go: Control(0x40, 0x52, 0x00, 0x02) = vendor, device, bRequest 0x52, wValue 0, wIndex 2
 lqt.addEventListener('click',async()=>{if(!dev)return;try{const r=await dev.controlTransferOut({requestType:'vendor',recipient:'device',request:0x52,value:0,index:2});addLog(`→ 制御 ${ts()} vendor 0x52 (value 0, index 2) ${r.status}\n`)}catch(e){addLog(`→ 制御エラー: ${e.name}: ${e.message}\n`)}});
