@@ -1,209 +1,393 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>USB 情報ビューア</title>
+<title>モニタに映す（送信テスト）</title>
 <meta name="robots" content="noindex">
 <style>
-/* VOICE: plain diagnostic tool, calm
-   IDEA: a device label / inspection tag
-   PICTURE: the result card itself
-   COLOUR and TYPE: white/ink, one blue accent; Noto Sans JP + monospace numbers
-   LAYOUT: single column, button on top, results below */
+/* VOICE: plain test bench, calm
+   IDEA: same family as the earlier USB 情報ビューア (git history)
+   LAYOUT: single column; preview of exactly what is sent, controls, then stats and log */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#111418);--ink:light-dark(#15181c,#e8ebef);--mut:light-dark(#5b636d,#9aa3ad);--line:light-dark(#dde2e8,#2a3038);--ac:light-dark(#1f5fd1,#6fa2ff);--pan:light-dark(#f3f6fa,#181d23);--hi:light-dark(#fff4d6,#3a3018)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
 main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
-h1{font-size:28px;line-height:1.15;margin:0 0 6px}
+h1{font-size:26px;line-height:1.2;margin:0 0 6px}
 p{margin:0 0 12px}.mut{color:var(--mut);font-size:14px}
 button{font:inherit;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--ac);background:var(--ac);color:#fff;cursor:pointer}
 button.sec{background:transparent;color:var(--ac)}
-button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-.row{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+select,input[type=file]{font:inherit;min-height:44px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;align-items:center}
 .card{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0}
 .card h2{font-size:18px;margin:0 0 8px}
-.verdict{background:var(--hi);border-color:transparent;font-weight:600}
-dl{display:grid;grid-template-columns:9em minmax(0,1fr);gap:4px 12px;margin:0}
+.stage{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+canvas{width:240px;height:296px;border-radius:28px;background:#000;border:1px solid var(--line);flex:none}
+#status{font-weight:600}
+#status.ok{color:light-dark(#1a7f37,#7ee2a0)}#status.err{color:light-dark(#b3261e,#ff8a80)}
+dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:2px 12px;margin:0}
 dt{color:var(--mut);font-size:14px}dd{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
-.ifc{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
-.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--ac);color:#fff;font-size:13px;margin-left:6px}
-pre{overflow-x:auto;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12.5px}
-.err{color:light-dark(#b3261e,#ff8a80)}
+pre{overflow:auto;max-height:340px;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px;margin:0}
+label{display:inline-flex;gap:6px;align-items:center}
 </style></head><body><main>
-<h1>USB 情報ビューア</h1>
-<p class="mut">Pixel の Chrome で開き、機器を USB-C でつないでからボタンを押してください。機器の一覧に出た名前（例: Elfcast）を選びます。</p>
-<div class="row"><button id="pick">機器を選ぶ</button><button id="copy" class="sec" hidden>結果をコピー</button></div>
-<div id="out"></div>
-<section id="lsn" hidden class="card"><h2>待ち受け</h2>
-<p class="mut">独自インターフェースをつかんで、機器から届くデータ（bulk IN）をそのまま表示します。こちらから送るのは、下の送信ボタンを押したときだけです。</p>
-<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcwpa" class="sec" disabled>CWPA を送る</button><button id="lqt" class="sec" disabled>有効化リクエスト</button><button id="lclr" class="sec" disabled>エンドポイントをリセット</button><button id="lhp" class="sec" disabled>HPD1/HPA1 を送る</button><button id="lcwpatest" class="sec" disabled>CWPA を送って返事を見る</button><button id="lseq" class="sec" disabled>正しい順で送る (HPD1→HPA1→CWPA)</button><button id="lsrc" class="sec" disabled>修正版テスト (born→CWPA)</button><button id="lep0" class="sec" disabled>ep0 読み取りプローブ</button><button id="lven" class="sec" disabled>vendor 読み取り探索</button><button id="lrep" class="sec" disabled>実機SYNC一式を再生</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
-<div class="row"><label><input type="checkbox" id="lauto" checked> ping が届いたら自動ですぐ返す（Apple の姿のときだけ）</label></div>
-<p id="lstat" class="mut">待機中</p><pre id="llog"></pre></section>
+<h1>モニタに映す（送信テスト）</h1>
+<p class="mut">Pixel の Chrome で開き、モニタ（Elfcast）を USB-C でつないでから「モニタを選ぶ」→「映す」の順に押してください。iPhone と同じ手順で握手し、下の 240×296 の映像を送ります。</p>
+
+<div class="stage">
+  <canvas id="cv" width="240" height="296" aria-label="モニタに送る映像のプレビュー"></canvas>
+  <div style="flex:1 1 260px">
+    <div class="row">
+      <label>映すもの
+        <select id="src">
+          <option value="pattern">テスト模様</option>
+          <option value="camera-back">カメラ（背面）</option>
+          <option value="camera-front">カメラ（前面）</option>
+          <option value="file">動画ファイル</option>
+          <option value="screen">画面共有</option>
+        </select>
+      </label>
+    </div>
+    <div class="row" id="filerow" hidden><input type="file" id="file" accept="video/*"></div>
+    <div class="row"><label><input type="checkbox" id="inset"> 角の丸みのぶん余白をとる</label></div>
+    <div class="row">
+      <button id="pick">モニタを選ぶ</button>
+      <button id="go" disabled>映す</button>
+      <button id="stop" class="sec" disabled>止める</button>
+    </div>
+    <p id="status" class="mut">待機中</p>
+  </div>
+</div>
+
+<section class="card"><h2>状態</h2>
+<dl>
+  <dt>モニタ</dt><dd id="s-dev">—</dd>
+  <dt>名乗った画面</dt><dd id="s-disp">—</dd>
+  <dt>エンコーダ</dt><dd id="s-enc">—</dd>
+  <dt>送信</dt><dd id="s-tx">—</dd>
+  <dt>モニタから</dt><dd id="s-rx">—</dd>
+</dl></section>
+
+<section class="card"><h2>ログ</h2>
+<div class="row"><button id="copy" class="sec">ログをコピー</button></div>
+<pre id="log"></pre></section>
+
+<script src="elfproto.js"></script>
 <script>
-{
-const out=document.getElementById('out'),copyBtn=document.getElementById('copy');
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const hex=(n,w=4)=>'0x'+Number(n).toString(16).padStart(w,'0');
-const CLS={0:'インターフェースごとに指定',1:'Audio',2:'CDC (通信)',3:'HID',6:'Image (PTP)',7:'Printer',8:'Mass Storage',9:'Hub',10:'CDC Data',13:'Content Security',14:'Video (UVC)',16:'Audio/Video',17:'Billboard',224:'Wireless',239:'Miscellaneous',254:'Application Specific',255:'Vendor Specific (独自)'};
-const cn=c=>`${hex(c,2)} ${CLS[c]||'不明'}`;
-let report='',dev=null,listening=false,logText='',outEp=null,curIn=null,ifcNum=null;
-function verdict(d){
-  const cls=new Set([d.deviceClass]);
-  for(const c of d.configurations)for(const i of c.interfaces)for(const a of i.alternates)cls.add(a.interfaceClass);
-  if(cls.has(17))return 'Billboard 機器です。映像出力（DisplayPort Alt Mode）の受け渡しに失敗したときに出る形で、画面ミラーリング型の可能性が高いです。';
-  if(cls.has(14))return 'Video (UVC) インターフェースがあります。カメラとして見える機器です。';
-  if(cls.has(255))return 'Vendor Specific（独自方式）のインターフェースがあります。専用アプリが独自の方式で映像を送る型の可能性が高いです。';
-  if(cls.has(1)&&cls.size<=3)return 'Audio だけの機器に見えます。';
-  return '既知の型には当てはまりません。下の詳細を送ってください。';
+'use strict';
+const P = ElfProto;
+const VID = 0x05ac, PID = 0x12ad, FPS = 30, KEY_EVERY = FPS;
+// 送り手(こちら)が決める識別番号。値に意味はなく、モニタは返事でそのまま使う
+const CORR_AUDIO = 0x00007E1F00000010n, CORR_VIDEO = 0x00007E1F00000020n, CORR_TIME = 0x00007E1F00000030n;
+const DEV_AUDIO_CLOCK = 0x00007E1F00010000n, DEV_VIDEO_CLOCK = 0x00007E1F00020000n, TIMEBASE_REF = 0x00007E1F00030000n;
+// 試す順: パネルと同じ 240x296 → 16 の倍数に寄せたもの(モニタが拡大縮小する)
+const SIZES = [[240, 296], [240, 304], [256, 320], [480, 592]];
+const CODECS = ['avc1.640028', 'avc1.4d0028', 'avc1.42e01f', 'avc1.42001f'];
+
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let logText = '';
+function log(s) {
+  const t = new Date().toTimeString().slice(0, 8) + '.' + String(Date.now() % 1000).padStart(3, '0');
+  logText += `[${t}] ${s}\n`;
+  if (logText.length > 80000) logText = '…(前略)\n' + logText.slice(-60000);
+  $('log').textContent = logText;
+  $('log').scrollTop = $('log').scrollHeight;
 }
-function render(d){
-  const r={vendorId:hex(d.vendorId),productId:hex(d.productId),usbVersion:`${d.usbVersionMajor}.${d.usbVersionMinor}.${d.usbVersionSubminor}`,deviceVersion:`${d.deviceVersionMajor}.${d.deviceVersionMinor}.${d.deviceVersionSubminor}`,deviceClass:cn(d.deviceClass),deviceSubclass:hex(d.deviceSubclass,2),deviceProtocol:hex(d.deviceProtocol,2),manufacturer:d.manufacturerName,product:d.productName,serial:d.serialNumber,configurations:d.configurations.map(c=>({value:c.configurationValue,name:c.configurationName,interfaces:c.interfaces.map(i=>({number:i.interfaceNumber,alternates:i.alternates.map(a=>({setting:a.alternateSetting,class:cn(a.interfaceClass),subclass:hex(a.interfaceSubclass,2),protocol:hex(a.interfaceProtocol,2),name:a.interfaceName,endpoints:a.endpoints.map(e=>({number:e.endpointNumber,direction:e.direction,type:e.type,packetSize:e.packetSize}))}))}))}))};
-  report=JSON.stringify(r,null,2);
-  const kv=(k,v)=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
-  let h=`<div class="card verdict">${esc(verdict(d))}</div><div class="card"><h2>${esc(d.productName||'(名前なし)')}</h2><dl>${kv('メーカー',d.manufacturerName||'-')}${kv('Vendor ID',r.vendorId)}${kv('Product ID',r.productId)}${kv('USB',r.usbVersion)}${kv('機器バージョン',r.deviceVersion)}${kv('機器クラス',r.deviceClass)}${kv('Subclass / Protocol',r.deviceSubclass+' / '+r.deviceProtocol)}${kv('シリアル',d.serialNumber||'-')}${kv('構成の数',d.configurations.length)}</dl></div>`;
-  for(const c of r.configurations){
-    h+=`<div class="card"><h2>構成 ${esc(c.value)}${c.name?' '+esc(c.name):''}</h2>`;
-    for(const i of c.interfaces)for(const a of i.alternates){
-      h+=`<div class="ifc"><strong>インターフェース ${esc(i.number)}</strong>${a.setting?` (alt ${esc(a.setting)})`:''}<span class="tag">${esc(a.class)}</span><dl>${kv('Subclass / Protocol',a.subclass+' / '+a.protocol)}${a.name?kv('名前',a.name):''}${kv('エンドポイント',a.endpoints.length?a.endpoints.map(e=>`#${e.number} ${e.direction} ${e.type} ${e.packetSize}B`).join(', '):'なし')}</dl></div>`;
-    }
-    h+='</div>';
-  }
-  h+=`<p class="mut">詳細（このまま送れます）</p><pre>${esc(report)}</pre>`;
-  out.innerHTML=h;copyBtn.hidden=false;
+function status(s, cls = '') { $('status').textContent = s; $('status').className = cls || 'mut'; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (b, n = 48) => Array.from(b.subarray(0, n), (x) => x.toString(16).padStart(2, '0')).join(' ') + (b.length > n ? ' …' : '');
+
+// ---------------------------------------------------------------- 映すもの
+let srcVideo = null, srcStream = null;
+$('src').addEventListener('change', () => { $('filerow').hidden = $('src').value !== 'file'; });
+if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+  const o = $('src').querySelector('option[value=screen]');
+  o.disabled = true; o.textContent += '（この端末のブラウザは非対応）';
 }
-function fail(msg){out.innerHTML=`<div class="card"><p class="err">${esc(msg)}</p></div>`}
-document.getElementById('pick').addEventListener('click',async()=>{
-  if(!('usb' in navigator))return fail('このブラウザでは WebUSB が使えません。Pixel の Chrome で開いてください。');
-  try{const pol=document.permissionsPolicy||document.featurePolicy;if(pol&&pol.allowsFeature&&!pol.allowsFeature('usb'))return fail('このページの表示枠では USB の利用が許可されていません（埋め込みの制限）。');}catch(e){}
-  try{const d=await navigator.usb.requestDevice({filters:[]});dev=d;render(d);document.getElementById('lsn').hidden=false;}
-  catch(e){fail(e.name==='NotFoundError'?'機器が選ばれませんでした。一覧に出ない場合は、つなぎ直してからもう一度押してください。':`エラー: ${e.name}: ${e.message}`)}
-});
-const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr'),lauto=document.getElementById('lauto'),lhp=document.getElementById('lhp'),lcwpatest=document.getElementById('lcwpatest'),lseq=document.getElementById('lseq'),lsrc=document.getElementById('lsrc'),lep0=document.getElementById('lep0'),lven=document.getElementById('lven'),lrep=document.getElementById('lrep');
-const t0={v:0};const rx={n:0,reply:false};
-function dump(bytes){let o='';for(let i=0;i<bytes.length;i+=16){const row=bytes.slice(i,i+16);o+=i.toString(16).padStart(4,'0')+'  '+[...row].map(b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(48)+' '+[...row].map(b=>b>=32&&b<127?String.fromCharCode(b):'.').join('')+'\n'}return o}
-const fcc=(b,o)=>b.length>=o+4?String.fromCharCode(b[o+3],b[o+2],b[o+1],b[o]).replace(/[^\x20-\x7e]/g,'.'):'';
-function kind(b){const t=fcc(b,4);if(!t)return '';const sub=(t==='sync'||t==='asyn')?fcc(b,16):'';return ` [${t}${sub?' '+sub:''}]`}
-function addLog(t){logText+=t;llog.textContent=logText.length>60000?'…(前略)\n'+logText.slice(-60000):logText;lcopy.hidden=false}
-async function listen(){
-  if(!dev)return;
-  let ifc=null,ep=null;
-  for(const c of dev.configurations)for(const i of c.interfaces)for(const a of i.alternates)if(a.interfaceClass===255&&!ifc){const e=a.endpoints.find(e=>e.direction==='in'&&e.type==='bulk');if(e){ifc={cfg:c.configurationValue,num:i.interfaceNumber,alt:a.alternateSetting};ep=e;outEp=a.endpoints.find(e=>e.direction==='out'&&e.type==='bulk')||null}}
-  if(!ifc)return lstat.textContent='bulk IN を持つ独自インターフェースが見つかりません。';
-  try{
-    if(!dev.opened)await dev.open();
-    if(!dev.configuration||dev.configuration.configurationValue!==ifc.cfg)await dev.selectConfiguration(ifc.cfg);
-    await dev.claimInterface(ifc.num);
-    if(ifc.alt)await dev.selectAlternateInterface(ifc.num,ifc.alt);
-  }catch(e){return lstat.textContent=`つかめませんでした: ${e.name}: ${e.message}`}
-  curIn=ep.endpointNumber;ifcNum=ifc.num;listening=true;lstart.disabled=true;lstop.disabled=false;lping.disabled=!outEp;lcwpa.disabled=!outEp;lqt.disabled=false;lclr.disabled=false;lhp.disabled=!outEp||dev.vendorId!==0x05ac;lcwpatest.disabled=!outEp||dev.vendorId!==0x05ac;lseq.disabled=!outEp||dev.vendorId!==0x05ac;lsrc.disabled=!outEp||dev.vendorId!==0x05ac;lep0.disabled=false;lven.disabled=dev.vendorId!==0x05ac;lrep.disabled=!outEp||dev.vendorId!==0x05ac;t0.v=performance.now();
-  let n=0,bytes=0;lstat.textContent=`インターフェース ${ifc.num} の IN #${ep.endpointNumber} を待ち受け中（届いた数: 0）`;
-  addLog(`--- 待ち受け開始 ${new Date().toLocaleTimeString()} (iface ${ifc.num}, IN #${ep.endpointNumber}) ---\n`);
-  while(listening){
-    try{
-      const r=await dev.transferIn(ep.endpointNumber,16384);
-      if(r.status==='stall'){addLog('STALL（clearHalt して続行）\n');await dev.clearHalt('in',ep.endpointNumber);continue}
-      const b=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength);n++;bytes+=b.length;rx.n=n;if(fcc(b,4)==='rply')rx.reply=true;
-      // ping（16B, 'gnip'）が来たら、ログより先にすぐ同じ ping を返す。書き換え口の心配がある Luminary の姿には送らない
-      if(lauto.checked&&outEp&&dev.vendorId===0x05ac&&b.length===16&&b[4]===0x67&&b[5]===0x6e&&b[6]===0x69&&b[7]===0x70)sendPkt('ping（自動）',PING.slice());
-      addLog(`#${n} +${((performance.now()-t0.v)/1000).toFixed(2)}s ${b.length}B ${r.status}${kind(b)}\n${dump(b.slice(0,512))}${b.length>512?'  …(512B 以降は省略)\n':''}`);
-      lstat.textContent=`待ち受け中（届いた数: ${n}、合計 ${bytes}B）`;
-    }catch(e){if(listening)addLog(`エラー: ${e.name}: ${e.message}\n`);break}
+async function openSource() {
+  closeSource();
+  const v = $('src').value;
+  if (v === 'pattern') return;
+  srcVideo = document.createElement('video');
+  srcVideo.muted = true; srcVideo.playsInline = true; srcVideo.loop = true;
+  if (v.startsWith('camera')) {
+    srcStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: v === 'camera-front' ? 'user' : 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false });
+    srcVideo.srcObject = srcStream;
+  } else if (v === 'screen') {
+    srcStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    srcVideo.srcObject = srcStream;
+  } else if (v === 'file') {
+    const f = $('file').files[0];
+    if (!f) throw new Error('動画ファイルを選んでください');
+    srcVideo.src = URL.createObjectURL(f);
   }
-  listening=false;lstart.disabled=false;lstop.disabled=true;lping.disabled=true;lcwpa.disabled=true;lqt.disabled=true;lclr.disabled=true;lhp.disabled=true;lcwpatest.disabled=true;lseq.disabled=true;lsrc.disabled=true;lep0.disabled=true;lven.disabled=true;lrep.disabled=true;
-  if(!n)lstat.textContent='止めました。機器からは何も届きませんでした（こちらから話しかけるまで黙っている型かもしれません）。';
+  await srcVideo.play();
 }
-lstart.addEventListener('click',listen);
-async function sendPkt(name,bytes){if(!dev||!outEp)return;try{const r=await dev.transferOut(outEp.endpointNumber,bytes);addLog(`→ 送信 +${((performance.now()-t0.v)/1000).toFixed(2)}s ${name} ${r.bytesWritten}B ${r.status} (OUT #${outEp.endpointNumber})\n${dump(bytes)}`)}catch(e){addLog(`→ 送信エラー: ${e.name}: ${e.message}\n`)}}
-// HPD1（画面の情報）と HPA1（音の情報）: qvh の fixtures（asyn-hpd1, asyn-hpa1）。実機の Mac 側が ping/CWPA のあとに送るパケットの記録。
-// Copyright (c) 2019 danielpaulus, MIT License — https://github.com/danielpaulus/quicktime_video_hack
-const HPD1=Uint8Array.from(atob('2wAAAG55c2EBAAAAAAAAADFkcGjHAAAAdGNpZCAAAAB2eWVrDwAAAGtydHNWYWxlcmlhCQAAAHZsdWIBLwAAAHZ5ZWseAAAAa3J0c0hFVkNEZWNvZGVyU3VwcG9ydHM0NDQJAAAAdmx1YgFwAAAAdnllaxMAAABrcnRzRGlzcGxheVNpemVVAAAAdGNpZCYAAAB2eWVrDQAAAGtydHNXaWR0aBEAAAB2Ym1uBgAAAAAAAJ5AJwAAAHZ5ZWsOAAAAa3J0c0hlaWdodBEAAAB2Ym1uBgAAAAAAwJJA'),c=>c.charCodeAt(0));
-const HPA1=Uint8Array.from(atob('UQEAAG55c2HwklMUAQAAADFhcGg9AQAAdGNpZDQAAAB2eWVrGwAAAGtydHNCdWZmZXJBaGVhZEludGVydmFsEQAAAHZibW4G5KWbxCCwsj8oAAAAdnllaxEAAABrcnRzZGV2aWNlVUlEDwAAAHZydHNWYWxlcmlhLgAAAHZ5ZWsVAAAAa3J0c1NjcmVlbkxhdGVuY3kRAAAAdmJtbgZ7FK5H4XqkP1cAAAB2eWVrDwAAAGtydHNmb3JtYXRzQAAAAHZ0YWQAAAAAAHDnQG1jcGwMAAAABAAAAAEAAAAEAAAAAgAAABAAAAAAAAAAAAAAAABw50AAAAAAAHDnQCsAAAB2eWVrFgAAAGtydHNFRElEQUMzU3VwcG9ydA0AAAB2Ym1uAwAAAAApAAAAdnllaxIAAABrcnRzZGV2aWNlTmFtZQ8AAAB2cnRzVmFsZXJpYQ=='),c=>c.charCodeAt(0));
-lhp.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac)return;await sendPkt('asyn hpd1',HPD1.slice());await sendPkt('asyn hpa1',HPA1.slice())});
-const PING=new Uint8Array([0x10,0,0,0,0x67,0x6e,0x69,0x70,0,0,0,0,1,0,0,0]);
-lping.addEventListener('click',()=>sendPkt('ping',PING.slice()));
-// SYNC CWPA (qvh doc 3.2.2): len 36 | 'sync' | clockRef 8 (=1) | 'cwpa' | correlation 8 | device clock CFTypeID 8
-function cwpa(){const b=new Uint8Array(36),v=new DataView(b.buffer);v.setUint32(0,36,true);v.setUint32(4,0x73796e63,true);v.setUint32(8,1,true);v.setUint32(16,0x63777061,true);crypto.getRandomValues(b.subarray(20,24));v.setUint32(24,1,true);crypto.getRandomValues(b.subarray(28,32));v.setUint32(32,0x40000000|(v.getUint32(32,true)&0xffff),true);return b}
-lcwpa.addEventListener('click',()=>sendPkt('sync cwpa',cwpa()));
-const ts=()=>`+${((performance.now()-t0.v)/1000).toFixed(2)}s`;
-lseq.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac||!outEp)return;const d1=()=>new Promise(r=>setTimeout(r,120));rx.reply=false;const before=rx.n;addLog(`--- 正しい順テスト ${ts()}: ping→HPD1→HPA1→CWPA を順に送ります ---\n`);await sendPkt('ping',PING.slice());await d1();await sendPkt('asyn hpd1',HPD1.slice());await d1();await sendPkt('asyn hpa1',HPA1.slice());await d1();await sendPkt('sync cwpa',cwpa());setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`\u2605 結果: 返事あり（rply を受信）！新規 ${got} 件 ${ts()}\n`:`結果: 新規 ${got} 件届きました（rply ではない）。ログ確認 ${ts()}\n`):`結果: 3秒待っても返事なし ${ts()}\n`)},3000);});
-lcwpatest.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac||!outEp)return;rx.reply=false;const before=rx.n;addLog(`--- CWPA テスト ${ts()}: ping→CWPA を送って 2.5 秒待ちます ---\n`);await sendPkt('ping',PING.slice());await new Promise(r=>setTimeout(r,150));await sendPkt('sync cwpa',cwpa());setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`\u2605 CWPA テスト結果: 返事あり（rply を受信）。新規 ${got} 件 ${ts()}\n`:`CWPA テスト結果: 新規 ${got} 件届きました（rply ではない）。上のログを確認 ${ts()}\n`):`CWPA テスト結果: 2.5 秒待っても返事なし ${ts()}\n`)},2500);});
-// 修正版テスト: 送信側(iPhone役)として born(octavia接続)→CWPA を送る。HPD1/HPA1 は受信側が出すものなので送らない。
-// born: asyn パケット（wire 'nysa'）/ subtype wire 'nrob'('born'逆順) / octaviaVersion=1。ファーム解析の nero_asyncMessageHandler より。
-function born(){const b=new Uint8Array(24),v=new DataView(b.buffer);v.setUint32(0,24,true);v.setUint32(4,0x6173796e,true);v.setUint32(8,1,true);v.setUint32(16,0x626f726e,true);v.setUint32(20,1,true);return b}
-lsrc.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac||!outEp)return;const w=()=>new Promise(r=>setTimeout(r,150));rx.reply=false;const before=rx.n;addLog(`--- 修正版テスト ${ts()}: born→CWPA を送り 4 秒待ちます（CWPA は実機キャプチャと同一配置、HPD1/HPA1 は送りません）---\n`);await sendPkt('asyn born',born());await w();await sendPkt('sync cwpa',cwpa());setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`★ 修正版テスト結果: 返事あり（rply 受信）！新規 ${got} 件 ${ts()}\n`:`修正版テスト結果: 新規 ${got} 件届きました（rply ではない）。上のログ確認 ${ts()}\n`):`修正版テスト結果: 4 秒待っても返事なし ${ts()}\n`)},4000);});
-// qvh activator.go: Control(0x40, 0x52, 0x00, 0x02) = vendor, device, bRequest 0x52, wValue 0, wIndex 2
-lqt.addEventListener('click',async()=>{if(!dev)return;try{const r=await dev.controlTransferOut({requestType:'vendor',recipient:'device',request:0x52,value:0,index:2});addLog(`→ 制御 ${ts()} vendor 0x52 (value 0, index 2) ${r.status}\n`)}catch(e){addLog(`→ 制御エラー: ${e.name}: ${e.message}\n`)}});
-// qvh usbadapter.go clearFeature: CLEAR_FEATURE(ENDPOINT_HALT) on bulk OUT and IN
-lclr.addEventListener('click',async()=>{if(!dev)return;const eps=[];if(outEp)eps.push(['out',outEp.endpointNumber]);const inEp=curIn;if(inEp!=null)eps.push(['in',inEp]);for(const [d,n] of eps){try{await dev.clearHalt(d,n);addLog(`→ リセット ${ts()} ${d.toUpperCase()} #${n} ok\n`)}catch(e){addLog(`→ リセットエラー ${d.toUpperCase()} #${n}: ${e.name}: ${e.message}\n`)}}});
-// ep0 読み取りプローブ: 標準の GET 要求だけを ep0 に送る（書き込み形は一切なし）。接続受理が起きれば bulk IN に変化が出るはず。
-// 送るのは USB 標準の読み取り要求のみ: GET_STATUS / GET_CONFIGURATION / GET_INTERFACE / GET_DESCRIPTOR。機器の状態を変えない。
-lep0.addEventListener('click',async()=>{
-  if(!dev)return;
-  const inAddr=curIn!=null?0x80|curIn:0,outAddr=outEp?outEp.endpointNumber:0;
-  const reqs=[
-    ['GET_STATUS device','device',0x00,0,0,2],
-    ['GET_STATUS interface','interface',0x00,0,ifcNum??0,2],
-    ['GET_STATUS endpoint IN','endpoint',0x00,0,inAddr,2],
-    ['GET_STATUS endpoint OUT','endpoint',0x00,0,outAddr,2],
-    ['GET_CONFIGURATION','device',0x08,0,0,1],
-    ['GET_INTERFACE','interface',0x0a,0,ifcNum??0,1],
-    ['GET_DESCRIPTOR device','device',0x06,0x0100,0,18],
-    ['GET_DESCRIPTOR config','device',0x06,0x0200,0,64],
-    ['GET_DESCRIPTOR string0','device',0x06,0x0300,0,255],
-  ];
-  rx.reply=false;const before=rx.n;
-  addLog(`--- ep0 読み取りプローブ ${ts()}: 標準の読み取り要求だけを順に送ります（書き込みなし）---\n`);
-  for(const [name,recipient,request,value,index,len] of reqs){
-    try{
-      const r=await dev.controlTransferIn({requestType:'standard',recipient,request,value,index},len);
-      const b=r.data?new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength):new Uint8Array(0);
-      addLog(`← ${name} ${ts()} ${r.status} ${b.length}B\n${b.length?dump(b):''}`);
-    }catch(e){addLog(`← ${name} エラー: ${e.name}: ${e.message}\n`);}
-    await new Promise(r=>setTimeout(r,80));
-  }
-  setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`★ ep0 プローブ結果: 返事あり（rply 受信）！新規 ${got} 件 ${ts()}\n`:`ep0 プローブ結果: 制御転送のあと新規 ${got} 件届きました。上のログを確認 ${ts()}\n`):`ep0 プローブ結果: 制御転送のあと 3 秒待っても bulk には変化なし ${ts()}\n`)},3000);
-});
-// vendor 読み取り探索: 読み取り形(IN)の vendor 要求だけを少数、Apple/Elfcast にのみ送る。データは一切送らない(書き込みなし)。
-// 当たる確率は非常に低い。bRequest は当て推量なので、ほとんどは stall（＝未対応）になる見込み。接続が開けば bulk に変化が出る。
-lven.addEventListener('click',async()=>{
-  if(!dev||dev.vendorId!==0x05ac)return;
-  const reqs=[0x01,0x02,0x03,0x04,0x06,0x40,0x41,0x50,0x51,0x52,0x53,0x54,0x55,0x80,0x81,0xa0,0xa1];
-  rx.reply=false;const before=rx.n;
-  addLog(`--- vendor 読み取り探索 ${ts()}: 読み取り形の vendor 要求を ${reqs.length} 個＋α 試します（書き込みなし）---\n`);
-  const one=async(req,index)=>{
-    try{
-      const r=await dev.controlTransferIn({requestType:'vendor',recipient:'device',request:req,value:0,index},64);
-      const b=r.data?new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength):new Uint8Array(0);
-      addLog(`← vendor ${hex(req,2)} idx${index} ${ts()} ${r.status} ${b.length}B\n${b.length?dump(b):''}`);
-    }catch(e){addLog(`← vendor ${hex(req,2)} idx${index} ${e.name}: ${e.message}\n`);}
-    await new Promise(r=>setTimeout(r,80));
+function closeSource() {
+  if (srcStream) srcStream.getTracks().forEach((t) => t.stop());
+  if (srcVideo) { srcVideo.pause(); if (srcVideo.src) URL.revokeObjectURL(srcVideo.src); }
+  srcStream = null; srcVideo = null;
+}
+
+function drawPattern(w, h, t) {
+  const bars = ['#ff0000', '#00ff00', '#ffff00', '#0000ff', '#ff00ff', '#00ffff', '#ffffff'];
+  bars.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(Math.floor(i * w / 7), 0, Math.ceil(w / 7), h); });
+  const x = (Math.sin(t * 2) * 0.4 + 0.5) * w;   // 左右に動く棒(なめらかさの確認用)
+  ctx.fillStyle = '#000'; ctx.fillRect(x - 6, h * 0.62, 12, h * 0.18);
+  const label = (txt, size, color, bg, cx, cy) => {
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+    const m = ctx.measureText(txt), pw = m.width + size * 0.5, ph = size * 1.3;
+    ctx.fillStyle = bg; ctx.fillRect(cx - pw / 2, cy - ph / 2, pw, ph);
+    ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, cx, cy);
   };
-  for(const req of reqs)await one(req,0);
-  await one(0x52,2); // qvh が index 2 を使っていた 0x52 を読み取り形でも試す
-  setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`★ vendor 探索結果: 返事あり（rply 受信）！新規 ${got} 件 ${ts()}\n`:`vendor 探索結果: 探索後に新規 ${got} 件届きました。上のログを確認 ${ts()}\n`):`vendor 探索結果: 探索後 3 秒待っても bulk には変化なし ${ts()}\n`)},3000);
-});
-// 実機SYNC一式を再生: 本物の iPhone が送った SYNC リクエスト（qvh の実機キャプチャ fixtures）を、そのままのバイト列で順に投げる。
-// cwpa→afmt→cvrp→clok。送信側(iPhone役)として bulk OUT に流すだけ(書き込み制御転送なし)。Apple/Elfcast のときのみ。
-// Copyright (c) 2019 danielpaulus, MIT License — https://github.com/danielpaulus/quicktime_video_hack (fixtures)
-const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const REP={
-  cwpa:b64('JAAAAGNueXMBAAAAAAAAAGFwd2PgPVcTAQAAAOB0WhMBAAAA'),
-  afmt:b64('RAAAAGNueXOwDOJspn8AAHRtZmGAnSITAQAAAAAAAAAAcOdAbWNwbEwAAAAEAAAAAQAAAAQAAAACAAAAEAAAAAAAAAA='),
-  cvrp:b64('iQIAAGNueXMBAAAAAAAAAHBydmPQWVYTAQAAAKCNUxMBAAAAZQIAAHRjaWTHAAAAdnllayMAAABrcnRzUHJlcGFyZWRRdWV1ZUhpZ2hXYXRlckxldmVsnAAAAHRjaWQiAAAAdnllaw0AAABrcnRzZmxhZ3MNAAAAdmJtbgMBAAAAJgAAAHZ5ZWsNAAAAa3J0c3ZhbHVlEQAAAHZibW4EBQAAAAAAAAAmAAAAdnllaxEAAABrcnRzdGltZXNjYWxlDQAAAHZibW4DHgAAACYAAAB2eWVrDQAAAGtydHNlcG9jaBEAAAB2Ym1uBAAAAAAAAAAAxgAAAHZ5ZWsiAAAAa3J0c1ByZXBhcmVkUXVldWVMb3dXYXRlckxldmVsnAAAAHRjaWQiAAAAdnllaw0AAABrcnRzZmxhZ3MNAAAAdmJtbgMBAAAAJgAAAHZ5ZWsNAAAAa3J0c3ZhbHVlEQAAAHZibW4EAwAAAAAAAAAmAAAAdnllaxEAAABrcnRzdGltZXNjYWxlDQAAAHZibW4DHgAAACYAAAB2eWVrDQAAAGtydHNlcG9jaBEAAAB2Ym1uBAAAAAAAAAAA0AAAAHZ5ZWsZAAAAa3J0c0Zvcm1hdERlc2NyaXB0aW9urwAAAGNzZGYMAAAAYWlkbWVkaXYQAAAAbWlkdmYEAACECQAADAAAAGNkb2MxY3ZhfwAAAG50eGVYAAAAdnllawoAAABreGRpMQBGAAAAdGNpZD4AAAB2eWVrCgAAAGt4ZGlpACwAAAB2dGFkAWQAM//hABEnZAAzrFaARwEz5p5uBAQEBAEABCjuPLD9+PgAHwAAAHZ5ZWsKAAAAa3hkaTQADQAAAHZydHNILjI2NA=='),
-  clok:b64('HAAAAGNueXNQAtFspn8AAGtvbGNwSVgTAQAAAA=='),
-};
-lrep.addEventListener('click',async()=>{
-  if(!dev||dev.vendorId!==0x05ac||!outEp)return;
-  const w=()=>new Promise(r=>setTimeout(r,150));rx.reply=false;const before=rx.n;
-  addLog(`--- 実機SYNC再生 ${ts()}: 本物の iPhone が送った cwpa→afmt→cvrp→clok をそのまま投げます ---\n`);
-  await sendPkt('sync cwpa (実機)',REP.cwpa.slice());await w();
-  await sendPkt('sync afmt (実機)',REP.afmt.slice());await w();
-  await sendPkt('sync cvrp (実機)',REP.cvrp.slice());await w();
-  await sendPkt('sync clok (実機)',REP.clok.slice());
-  setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`★ 実機SYNC再生結果: 返事あり（rply 受信）！新規 ${got} 件 ${ts()}\n`:`実機SYNC再生結果: 新規 ${got} 件届きました（rply ではない）。上のログを確認 ${ts()}\n`):`実機SYNC再生結果: 4 秒待っても返事なし ${ts()}\n`)},4000);
-});
-lstop.addEventListener('click',async()=>{listening=false;try{await dev.close()}catch(e){}lstat.textContent+=' → 止めました';addLog('--- 停止 ---\n')});
-lcopy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText);lcopy.textContent='コピーしました'}catch(e){lcopy.textContent='コピーできませんでした'}});
-copyBtn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report);copyBtn.textContent='コピーしました'}catch(e){copyBtn.textContent='コピーできませんでした'}});
+  const now = new Date();
+  label(now.toTimeString().slice(0, 8), Math.round(w / 7), '#fff', 'rgba(0,0,0,.65)', w / 2, h * 0.38);
+  label(`${w}x${h}  ${t.toFixed(1)}s`, Math.round(w / 12), '#ff0', 'rgba(0,0,0,.65)', w / 2, h * 0.5);
+  label('TOP', Math.round(w / 14), '#fff', 'rgba(220,0,0,.85)', w / 2, h * 0.08);
+  label('LEFT', Math.round(w / 14), '#fff', 'rgba(0,0,220,.85)', w * 0.16, h * 0.86);
 }
-</script></main></body></html>
+function drawFrame(t) {
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  if ($('inset').checked) {           // 角の丸みで欠けないよう、少し内側に縮めて描く
+    const s = 0.88; ctx.translate(W * (1 - s) / 2, H * (1 - s) / 2); ctx.scale(s, s);
+  }
+  if (!srcVideo) drawPattern(W, H, t);
+  else if (srcVideo.videoWidth) {     // 縦横比を保って画面いっぱいに(はみ出しは切る)
+    const vw = srcVideo.videoWidth, vh = srcVideo.videoHeight, sc = Math.max(W / vw, H / vh);
+    const dw = vw * sc, dh = vh * sc;
+    if ($('src').value === 'camera-front') { ctx.translate(W, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(srcVideo, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- USB
+let dev = null, inNum = 1, outNum = 1, reading = false;
+const rplyQ = new Map(), rplyWait = new Map();
+const rx = { n: 0, need: 0, kinds: {} };
+async function connect() {
+  if (!navigator.usb) throw new Error('このブラウザは WebUSB に対応していません（Android / ChromeOS / PC の Chrome を使ってください）');
+  dev = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
+  await dev.open();
+  if (!dev.configuration) await dev.selectConfiguration(1);
+  await dev.claimInterface(0);
+  for (const ep of dev.configuration.interfaces[0].alternate.endpoints) {
+    if (ep.type === 'bulk' && ep.direction === 'in') inNum = ep.endpointNumber;
+    if (ep.type === 'bulk' && ep.direction === 'out') outNum = ep.endpointNumber;
+  }
+  $('s-dev').textContent = `${dev.productName || '?'} / ${dev.manufacturerName || '?'} / ${dev.serialNumber || '?'} (IN #${inNum}, OUT #${outNum})`;
+  log(`つながった: ${$('s-dev').textContent}`);
+  reading = true;
+  readLoop();
+}
+async function readLoop() {
+  let buf = new Uint8Array(0);
+  while (reading && dev && dev.opened) {
+    let r;
+    try { r = await dev.transferIn(inNum, 65536); }
+    catch (e) { if (reading) log(`読み取りエラー: ${e.name}: ${e.message}`); break; }
+    if (r.status === 'stall') { try { await dev.clearHalt('in', inNum); } catch (e) {} continue; }
+    if (!r.data || !r.data.byteLength) continue;
+    buf = P.concat([buf, new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)]);
+    while (buf.length >= 4) {
+      const len = new DataView(buf.buffer, buf.byteOffset).getUint32(0, true);
+      if (len < 8 || len > 16 << 20) { log(`区切りがずれました: ${hex(buf)}`); buf = new Uint8Array(0); break; }
+      if (buf.length < len) break;
+      onPacket(buf.slice(0, len));
+      buf = buf.slice(len);
+    }
+  }
+}
+if (navigator.usb) navigator.usb.addEventListener('disconnect', (ev) => {
+  if (dev && ev.device === dev) { log('モニタが外れました'); reading = false; dev = null; stop(false); status('モニタが外れました', 'err'); }
+});
+function onPacket(p) {
+  const k = P.describe(p);
+  rx.n++; rx.kinds[k] = (rx.kinds[k] || 0) + 1;
+  if (k === 'asyn/need') { rx.need++; return; }
+  log(`受信 ${p.length}B [${k}] ${hex(p)}`);
+  if (k === 'asyn/hpd1') {
+    const d = P.parseDisplaySize(p);
+    $('s-disp').textContent = d ? `${d.width}x${d.height}（パネル実寸は 240x296）` : '読めず';
+  }
+  if (k === 'rply') {
+    const c = P.readU64(p, 8).toString();
+    if (!rplyQ.has(c)) rplyQ.set(c, []);
+    rplyQ.get(c).push(p);
+    const w = rplyWait.get(c); if (w) { rplyWait.delete(c); w(); }
+  }
+}
+async function send(bytes, label) {
+  if (label) log(`送信 ${bytes.length}B [${P.describe(bytes)}] ${label}`);
+  const r = await dev.transferOut(outNum, bytes);
+  if (r.status !== 'ok') throw new Error(`送信失敗 (${r.status})`);
+}
+async function sync(bytes, label, timeoutMs = 3000) {
+  const c = P.readU64(bytes, 20).toString();
+  await send(bytes, label);
+  const end = performance.now() + timeoutMs;
+  while (!(rplyQ.get(c) || []).length) {
+    const left = end - performance.now();
+    if (left <= 0) throw new Error(`${label} への返事(rply)が来ません`);
+    await Promise.race([new Promise((r) => rplyWait.set(c, r)), sleep(left)]);
+  }
+  const r = rplyQ.get(c).shift();
+  return r.length === 28 ? P.readU64(r, 20) : null;
+}
+
+// ---------------------------------------------------------------- エンコーダ
+let encoder = null, avcc = null, encCfg = null;
+async function pickConfig() {
+  for (const [w, h] of SIZES) for (const codec of CODECS) {
+    const cfg = { codec, width: w, height: h, bitrate: 1_500_000, framerate: FPS,
+                  latencyMode: 'realtime', avc: { format: 'avc' } };
+    try { const s = await VideoEncoder.isConfigSupported(cfg); if (s.supported) return cfg; } catch (e) {}
+  }
+  throw new Error('この端末の Chrome では H.264 のエンコーダが使えません');
+}
+
+// ---------------------------------------------------------------- 本体
+let running = false, videoRef = 0n, fd = null, sendChain = Promise.resolve();
+let frameNo = 0, t0 = 0, firstSent = false, needKey = true, inflight = 0;
+const tx = { frames: 0, bytes: 0, dropped: 0, lastT: 0, lastFrames: 0, lastBytes: 0 };
+
+function onEncoded(chunk, meta) {
+  if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+    const d = meta.decoderConfig.description;
+    avcc = new Uint8Array(d instanceof ArrayBuffer ? d : d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
+  }
+  if (!running || !videoRef) return;
+  const key = chunk.type === 'key';
+  if (!firstSent && !key) return;               // 最初はキーフレームから
+  if (inflight > 6 && !key) { tx.dropped++; needKey = true; return; }  // 送信が追いつかないときは差分を捨てる
+  const raw = new Uint8Array(chunk.byteLength); chunk.copyTo(raw);
+  const sdat = P.normalizeSample(raw, P.avccLengthSize(avcc));
+  const ptsNs = BigInt(Math.round(chunk.timestamp)) * 1000n;   // timestamp はマイクロ秒
+  const pkt = P.feedPacket(videoRef, sdat, ptsNs, encCfg.width, encCfg.height, key,
+                           firstSent ? null : fd, FPS);
+  firstSent = true;
+  inflight++;
+  sendChain = sendChain.then(() => send(pkt)).then(() => {
+    inflight--; tx.frames++; tx.bytes += pkt.length;
+  }).catch((e) => { inflight--; if (running) fail(e); });
+}
+
+function tick() {
+  if (!running) return;
+  const t = (performance.now() - t0) / 1000;
+  drawFrame(t);
+  if (encoder && encoder.state === 'configured' && encoder.encodeQueueSize < 3) {
+    const frame = new VideoFrame(cv, { timestamp: Math.round(t * 1e6) });
+    const key = needKey || frameNo % KEY_EVERY === 0;
+    encoder.encode(frame, { keyFrame: key });
+    if (key) needKey = false;
+    frame.close();
+    frameNo++;
+  }
+  const now = performance.now();
+  if (now - tx.lastT > 1000) {
+    const dt = (now - tx.lastT) / 1000;
+    $('s-tx').textContent = `${tx.frames} フレーム / ${((tx.frames - tx.lastFrames) / dt).toFixed(1)} fps / ` +
+      `${((tx.bytes - tx.lastBytes) * 8 / dt / 1000).toFixed(0)} kbps / 捨てたフレーム ${tx.dropped}`;
+    $('s-rx').textContent = `need ${rx.need} 件 / 全 ${rx.n} 件`;
+    tx.lastT = now; tx.lastFrames = tx.frames; tx.lastBytes = tx.bytes;
+  }
+}
+let timer = null;
+
+async function pick() {
+  try {
+    if (dev) await stop(false, true);
+    await connect();
+    $('go').disabled = false;
+    status('モニタを選びました。「映す」を押してください', 'ok');
+  } catch (e) { fail(e); }
+}
+async function start() {
+  if (!dev) return;
+  $('go').disabled = true; $('pick').disabled = true; $('stop').disabled = false;
+  try {
+    status('映像の準備中…');
+    await openSource();
+    encCfg = await pickConfig();
+    cv.width = encCfg.width; cv.height = encCfg.height;
+    $('s-enc').textContent = `${encCfg.codec} ${encCfg.width}x${encCfg.height} ${FPS}fps`;
+    log(`エンコーダ: ${$('s-enc').textContent}`);
+    encoder = new VideoEncoder({ output: onEncoded, error: (e) => fail(e) });
+    encoder.configure(encCfg);
+    // 1 枚エンコードして avcC(SPS/PPS)を得る
+    drawFrame(0);
+    const f0 = new VideoFrame(cv, { timestamp: 0 });
+    encoder.encode(f0, { keyFrame: true }); f0.close();
+    await encoder.flush();
+    if (!avcc) throw new Error('エンコーダから avcC が得られません');
+    log(`avcC: ${hex(avcc, 64)}`);
+
+    status('モニタと握手しています…');
+    rplyQ.clear(); rplyWait.clear();
+    await send(P.PING, 'ping');
+    await sync(P.cwpaPacket(CORR_AUDIO, DEV_AUDIO_CLOCK), 'cwpa');
+    await sleep(300);                              // hpd1 を受け取る
+    fd = P.videoFormatDescription(encCfg.width, encCfg.height, avcc);
+    videoRef = await sync(P.cvrpPacket(CORR_VIDEO, DEV_VIDEO_CLOCK, encCfg.width, encCfg.height, avcc),
+                          `cvrp (${encCfg.width}x${encCfg.height})`);
+    log(`video_ref = 0x${videoRef.toString(16)}`);
+    await send(P.sprpObey(videoRef), 'sprp ObeyEmptyMediaMarkers');
+    await send(P.sprpRender(videoRef), 'sprp RenderEmptyMedia');
+    const clockRef = await sync(P.clokPacket(videoRef, CORR_VIDEO), 'clok');
+    await sync(P.timePacket(clockRef, CORR_TIME), 'time');
+    await send(P.tbasPacket(videoRef, TIMEBASE_REF), 'tbas');
+    await send(P.tjmpPacket(videoRef), 'tjmp');
+    await send(P.sratPacket(videoRef), 'srat');
+
+    running = true; firstSent = false; needKey = true; frameNo = 0; inflight = 0;
+    Object.assign(tx, { frames: 0, bytes: 0, dropped: 0, lastFrames: 0, lastBytes: 0 });
+    t0 = performance.now(); tx.lastT = t0;
+    timer = setInterval(tick, 1000 / FPS);
+    status('映しています', 'ok');
+    log('== 映像の送信を開始');
+  } catch (e) { fail(e); }
+}
+async function stop(msg, closeDev) {
+  const wasRunning = running;
+  running = false;
+  if (timer) clearInterval(timer); timer = null;
+  try { if (encoder && encoder.state !== 'closed') encoder.close(); } catch (e) {}
+  encoder = null; avcc = null; videoRef = 0n;
+  closeSource();
+  try { await sendChain; } catch (e) {}
+  if (closeDev && dev) {
+    reading = false;
+    try { await dev.releaseInterface(0); } catch (e) {}
+    try { await dev.close(); } catch (e) {}
+    dev = null;
+  }
+  rplyQ.clear(); rplyWait.clear();
+  $('pick').disabled = false; $('go').disabled = !dev; $('stop').disabled = true;
+  if (msg !== false) {
+    status(dev ? '止めました（もう一度「映す」で映せます）' : '止めました');
+    if (wasRunning) log(`== 停止 (送信 ${tx.frames} フレーム, 受信 ${JSON.stringify(rx.kinds)})`);
+  }
+}
+function fail(e) {
+  const m = e && e.message ? `${e.name}: ${e.message}` : String(e);
+  log(`エラー: ${m}`);
+  status(`エラー: ${m}`, 'err');
+  stop(false, !dev || !dev.opened);
+}
+$('pick').addEventListener('click', pick);
+$('go').addEventListener('click', start);
+$('stop').addEventListener('click', () => stop());
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(logText); $('copy').textContent = 'コピーしました'; }
+  catch (e) { $('copy').textContent = 'コピーできませんでした'; }
+});
+// 待機中もプレビューを動かす
+(function idle() { if (!running) drawFrame((performance.now() / 1000) % 1000); requestAnimationFrame(idle); })();
+</script>
+</main></body></html>
