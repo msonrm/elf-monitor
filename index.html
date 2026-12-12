@@ -36,7 +36,7 @@ pre{overflow-x:auto;background:var(--pan);border:1px solid var(--line);border-ra
 <div id="out"></div>
 <section id="lsn" hidden class="card"><h2>待ち受け</h2>
 <p class="mut">独自インターフェースをつかんで、機器から届くデータ（bulk IN）をそのまま表示します。こちらから送るのは、下の送信ボタンを押したときだけです。</p>
-<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcwpa" class="sec" disabled>CWPA を送る</button><button id="lqt" class="sec" disabled>有効化リクエスト</button><button id="lclr" class="sec" disabled>エンドポイントをリセット</button><button id="lhp" class="sec" disabled>HPD1/HPA1 を送る</button><button id="lcwpatest" class="sec" disabled>CWPA を送って返事を見る</button><button id="lseq" class="sec" disabled>正しい順で送る (HPD1→HPA1→CWPA)</button><button id="lsrc" class="sec" disabled>修正版テスト (born→CWPA)</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
+<div class="row"><button id="lstart">待ち受けを始める</button><button id="lstop" class="sec" disabled>止める</button><button id="lping" class="sec" disabled>ping を返す</button><button id="lcwpa" class="sec" disabled>CWPA を送る</button><button id="lqt" class="sec" disabled>有効化リクエスト</button><button id="lclr" class="sec" disabled>エンドポイントをリセット</button><button id="lhp" class="sec" disabled>HPD1/HPA1 を送る</button><button id="lcwpatest" class="sec" disabled>CWPA を送って返事を見る</button><button id="lseq" class="sec" disabled>正しい順で送る (HPD1→HPA1→CWPA)</button><button id="lsrc" class="sec" disabled>修正版テスト (born→CWPA)</button><button id="lep0" class="sec" disabled>ep0 読み取りプローブ</button><button id="lcopy" class="sec" hidden>ログをコピー</button></div>
 <div class="row"><label><input type="checkbox" id="lauto" checked> ping が届いたら自動ですぐ返す（Apple の姿のときだけ）</label></div>
 <p id="lstat" class="mut">待機中</p><pre id="llog"></pre></section>
 <script>
@@ -46,7 +46,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const hex=(n,w=4)=>'0x'+Number(n).toString(16).padStart(w,'0');
 const CLS={0:'インターフェースごとに指定',1:'Audio',2:'CDC (通信)',3:'HID',6:'Image (PTP)',7:'Printer',8:'Mass Storage',9:'Hub',10:'CDC Data',13:'Content Security',14:'Video (UVC)',16:'Audio/Video',17:'Billboard',224:'Wireless',239:'Miscellaneous',254:'Application Specific',255:'Vendor Specific (独自)'};
 const cn=c=>`${hex(c,2)} ${CLS[c]||'不明'}`;
-let report='',dev=null,listening=false,logText='',outEp=null,curIn=null;
+let report='',dev=null,listening=false,logText='',outEp=null,curIn=null,ifcNum=null;
 function verdict(d){
   const cls=new Set([d.deviceClass]);
   for(const c of d.configurations)for(const i of c.interfaces)for(const a of i.alternates)cls.add(a.interfaceClass);
@@ -78,7 +78,7 @@ document.getElementById('pick').addEventListener('click',async()=>{
   try{const d=await navigator.usb.requestDevice({filters:[]});dev=d;render(d);document.getElementById('lsn').hidden=false;}
   catch(e){fail(e.name==='NotFoundError'?'機器が選ばれませんでした。一覧に出ない場合は、つなぎ直してからもう一度押してください。':`エラー: ${e.name}: ${e.message}`)}
 });
-const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr'),lauto=document.getElementById('lauto'),lhp=document.getElementById('lhp'),lcwpatest=document.getElementById('lcwpatest'),lseq=document.getElementById('lseq'),lsrc=document.getElementById('lsrc');
+const lstat=document.getElementById('lstat'),llog=document.getElementById('llog'),lstart=document.getElementById('lstart'),lstop=document.getElementById('lstop'),lcopy=document.getElementById('lcopy'),lping=document.getElementById('lping'),lcwpa=document.getElementById('lcwpa'),lqt=document.getElementById('lqt'),lclr=document.getElementById('lclr'),lauto=document.getElementById('lauto'),lhp=document.getElementById('lhp'),lcwpatest=document.getElementById('lcwpatest'),lseq=document.getElementById('lseq'),lsrc=document.getElementById('lsrc'),lep0=document.getElementById('lep0');
 const t0={v:0};const rx={n:0,reply:false};
 function dump(bytes){let o='';for(let i=0;i<bytes.length;i+=16){const row=bytes.slice(i,i+16);o+=i.toString(16).padStart(4,'0')+'  '+[...row].map(b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(48)+' '+[...row].map(b=>b>=32&&b<127?String.fromCharCode(b):'.').join('')+'\n'}return o}
 const fcc=(b,o)=>b.length>=o+4?String.fromCharCode(b[o+3],b[o+2],b[o+1],b[o]).replace(/[^\x20-\x7e]/g,'.'):'';
@@ -95,7 +95,7 @@ async function listen(){
     await dev.claimInterface(ifc.num);
     if(ifc.alt)await dev.selectAlternateInterface(ifc.num,ifc.alt);
   }catch(e){return lstat.textContent=`つかめませんでした: ${e.name}: ${e.message}`}
-  curIn=ep.endpointNumber;listening=true;lstart.disabled=true;lstop.disabled=false;lping.disabled=!outEp;lcwpa.disabled=!outEp;lqt.disabled=false;lclr.disabled=false;lhp.disabled=!outEp||dev.vendorId!==0x05ac;lcwpatest.disabled=!outEp||dev.vendorId!==0x05ac;lseq.disabled=!outEp||dev.vendorId!==0x05ac;lsrc.disabled=!outEp||dev.vendorId!==0x05ac;t0.v=performance.now();
+  curIn=ep.endpointNumber;ifcNum=ifc.num;listening=true;lstart.disabled=true;lstop.disabled=false;lping.disabled=!outEp;lcwpa.disabled=!outEp;lqt.disabled=false;lclr.disabled=false;lhp.disabled=!outEp||dev.vendorId!==0x05ac;lcwpatest.disabled=!outEp||dev.vendorId!==0x05ac;lseq.disabled=!outEp||dev.vendorId!==0x05ac;lsrc.disabled=!outEp||dev.vendorId!==0x05ac;lep0.disabled=false;t0.v=performance.now();
   let n=0,bytes=0;lstat.textContent=`インターフェース ${ifc.num} の IN #${ep.endpointNumber} を待ち受け中（届いた数: 0）`;
   addLog(`--- 待ち受け開始 ${new Date().toLocaleTimeString()} (iface ${ifc.num}, IN #${ep.endpointNumber}) ---\n`);
   while(listening){
@@ -109,7 +109,7 @@ async function listen(){
       lstat.textContent=`待ち受け中（届いた数: ${n}、合計 ${bytes}B）`;
     }catch(e){if(listening)addLog(`エラー: ${e.name}: ${e.message}\n`);break}
   }
-  listening=false;lstart.disabled=false;lstop.disabled=true;lping.disabled=true;lcwpa.disabled=true;lqt.disabled=true;lclr.disabled=true;lhp.disabled=true;lcwpatest.disabled=true;lseq.disabled=true;lsrc.disabled=true;
+  listening=false;lstart.disabled=false;lstop.disabled=true;lping.disabled=true;lcwpa.disabled=true;lqt.disabled=true;lclr.disabled=true;lhp.disabled=true;lcwpatest.disabled=true;lseq.disabled=true;lsrc.disabled=true;lep0.disabled=true;
   if(!n)lstat.textContent='止めました。機器からは何も届きませんでした（こちらから話しかけるまで黙っている型かもしれません）。';
 }
 lstart.addEventListener('click',listen);
@@ -135,6 +135,34 @@ lsrc.addEventListener('click',async()=>{if(!dev||dev.vendorId!==0x05ac||!outEp)r
 lqt.addEventListener('click',async()=>{if(!dev)return;try{const r=await dev.controlTransferOut({requestType:'vendor',recipient:'device',request:0x52,value:0,index:2});addLog(`→ 制御 ${ts()} vendor 0x52 (value 0, index 2) ${r.status}\n`)}catch(e){addLog(`→ 制御エラー: ${e.name}: ${e.message}\n`)}});
 // qvh usbadapter.go clearFeature: CLEAR_FEATURE(ENDPOINT_HALT) on bulk OUT and IN
 lclr.addEventListener('click',async()=>{if(!dev)return;const eps=[];if(outEp)eps.push(['out',outEp.endpointNumber]);const inEp=curIn;if(inEp!=null)eps.push(['in',inEp]);for(const [d,n] of eps){try{await dev.clearHalt(d,n);addLog(`→ リセット ${ts()} ${d.toUpperCase()} #${n} ok\n`)}catch(e){addLog(`→ リセットエラー ${d.toUpperCase()} #${n}: ${e.name}: ${e.message}\n`)}}});
+// ep0 読み取りプローブ: 標準の GET 要求だけを ep0 に送る（書き込み形は一切なし）。接続受理が起きれば bulk IN に変化が出るはず。
+// 送るのは USB 標準の読み取り要求のみ: GET_STATUS / GET_CONFIGURATION / GET_INTERFACE / GET_DESCRIPTOR。機器の状態を変えない。
+lep0.addEventListener('click',async()=>{
+  if(!dev)return;
+  const inAddr=curIn!=null?0x80|curIn:0,outAddr=outEp?outEp.endpointNumber:0;
+  const reqs=[
+    ['GET_STATUS device','device',0x00,0,0,2],
+    ['GET_STATUS interface','interface',0x00,0,ifcNum??0,2],
+    ['GET_STATUS endpoint IN','endpoint',0x00,0,inAddr,2],
+    ['GET_STATUS endpoint OUT','endpoint',0x00,0,outAddr,2],
+    ['GET_CONFIGURATION','device',0x08,0,0,1],
+    ['GET_INTERFACE','interface',0x0a,0,ifcNum??0,1],
+    ['GET_DESCRIPTOR device','device',0x06,0x0100,0,18],
+    ['GET_DESCRIPTOR config','device',0x06,0x0200,0,64],
+    ['GET_DESCRIPTOR string0','device',0x06,0x0300,0,255],
+  ];
+  rx.reply=false;const before=rx.n;
+  addLog(`--- ep0 読み取りプローブ ${ts()}: 標準の読み取り要求だけを順に送ります（書き込みなし）---\n`);
+  for(const [name,recipient,request,value,index,len] of reqs){
+    try{
+      const r=await dev.controlTransferIn({requestType:'standard',recipient,request,value,index},len);
+      const b=r.data?new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength):new Uint8Array(0);
+      addLog(`← ${name} ${ts()} ${r.status} ${b.length}B\n${b.length?dump(b):''}`);
+    }catch(e){addLog(`← ${name} エラー: ${e.name}: ${e.message}\n`);}
+    await new Promise(r=>setTimeout(r,80));
+  }
+  setTimeout(()=>{const got=rx.n-before;addLog(got?(rx.reply?`★ ep0 プローブ結果: 返事あり（rply 受信）！新規 ${got} 件 ${ts()}\n`:`ep0 プローブ結果: 制御転送のあと新規 ${got} 件届きました。上のログを確認 ${ts()}\n`):`ep0 プローブ結果: 制御転送のあと 3 秒待っても bulk には変化なし ${ts()}\n`)},3000);
+});
 lstop.addEventListener('click',async()=>{listening=false;try{await dev.close()}catch(e){}lstat.textContent+=' → 止めました';addLog('--- 停止 ---\n')});
 lcopy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText);lcopy.textContent='コピーしました'}catch(e){lcopy.textContent='コピーできませんでした'}});
 copyBtn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report);copyBtn.textContent='コピーしました'}catch(e){copyBtn.textContent='コピーできませんでした'}});
