@@ -1,7 +1,5 @@
 // elfproto.js
-// モニタ(Elfcast 05ac:12ad)と iPhone/iPad のあいだの USB 画面転送プロトコルの
-// パケットを組み立てる部品。送り手(iPhone 側)として映像を送るために使う。
-// Python 版 elf_proto.py と同じ出力になる(テストでバイト単位に照合済み)。
+// モニタ(Elfcast 05ac:12ad)に映像を送るための、USB 通信のパケットを組み立てる部品。
 //
 //   要素 = 長さ(4, ヘッダ 8 バイト込み・LE) + 4 文字タグ(逆順) + 中身
 //   数値はすべてリトルエンディアン。64 ビット値は BigInt で扱う。
@@ -104,7 +102,7 @@
     return concat([u32(20 + payload.length), magic('asyn'), u64(header), magic(subtype), payload]);
   }
 
-  // iPad がモニタの ping に返したもの
+  // 接続直後にモニタへ返す ping
   const PING = Uint8Array.from([0x10, 0, 0, 0, 0x67, 0x6e, 0x69, 0x70, 1, 0, 0, 0, 1, 0, 0, 0]);
 
   const cwpaPacket = (corr, deviceClockRef) =>
@@ -121,7 +119,7 @@
   const clokPacket = (clockRef, corr) => syncPacket('clok', clockRef, corr);
   const timePacket = (clockRef, corr) => syncPacket('time', clockRef, corr);
 
-  // 記録の iPad が cvrp の直後に送っていたもの
+  // cvrp の直後に送る表示設定
   const sprpObey = (ref) => asynPacket('sprp', ref, serializeDict([['ObeyEmptyMediaMarkers', true]]).subarray(8));
   const sprpRender = (ref) => asynPacket('sprp', ref, serializeDict([['RenderEmptyMedia', false]]).subarray(8));
   const tbasPacket = (ref, timebaseRef) => asynPacket('tbas', ref, u64(timebaseRef));
