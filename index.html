@@ -23,7 +23,7 @@ select,input[type=file]{font:inherit;min-height:44px;max-width:100%}
 .card{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0}
 .card h2{font-size:18px;margin:0 0 8px}
 .stage{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
-canvas{width:240px;height:296px;border-radius:28px;background:#000;border:1px solid var(--line);flex:none}
+canvas{width:240px;height:296px;border-radius:46px;background:#000;border:1px solid var(--line);flex:none}
 #status{font-weight:600}
 #status.ok{color:light-dark(#1a7f37,#7ee2a0)}#status.err{color:light-dark(#b3261e,#ff8a80)}
 dl{display:grid;grid-template-columns:8em minmax(0,1fr);gap:2px 12px;margin:0}
@@ -49,7 +49,6 @@ label{display:inline-flex;gap:6px;align-items:center}
       </label>
     </div>
     <div class="row" id="filerow" hidden><input type="file" id="file" accept="video/*"></div>
-    <div class="row"><label><input type="checkbox" id="inset"> 角の丸みのぶん余白をとる</label></div>
     <div class="row">
       <button id="pick">モニタを選ぶ</button>
       <button id="go" disabled>映す</button>
@@ -101,9 +100,10 @@ const hex = (b, n = 48) => Array.from(b.subarray(0, n), (x) => x.toString(16).pa
 // ---------------------------------------------------------------- 映すもの
 let srcVideo = null, srcStream = null;
 $('src').addEventListener('change', () => { $('filerow').hidden = $('src').value !== 'file'; });
-if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+// Android の Chrome は画面共有(getDisplayMedia)が使えない。PC の Chrome では使える
+if (/Android/i.test(navigator.userAgent) || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
   const o = $('src').querySelector('option[value=screen]');
-  o.disabled = true; o.textContent += '（この端末のブラウザは非対応）';
+  o.disabled = true; o.textContent += '（Android では使えません）';
 }
 async function openSource() {
   closeSource();
@@ -153,9 +153,6 @@ function drawFrame(t) {
   const W = cv.width, H = cv.height;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.save();
-  if ($('inset').checked) {           // 角の丸みで欠けないよう、少し内側に縮めて描く
-    const s = 0.88; ctx.translate(W * (1 - s) / 2, H * (1 - s) / 2); ctx.scale(s, s);
-  }
   if (!srcVideo) drawPattern(W, H, t);
   else if (srcVideo.videoWidth) {     // 縦横比を保って画面いっぱいに(はみ出しは切る)
     const vw = srcVideo.videoWidth, vh = srcVideo.videoHeight, sc = Math.max(W / vw, H / vh);
