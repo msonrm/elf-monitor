@@ -44,11 +44,13 @@ label{display:inline-flex;gap:6px;align-items:center}
           <option value="camera-back">カメラ（背面）</option>
           <option value="camera-front">カメラ（前面）</option>
           <option value="file">動画ファイル</option>
+          <option value="image">静止画（画像ファイルを 1 枚送る）</option>
           <option value="screen">画面共有</option>
         </select>
       </label>
     </div>
     <div class="row" id="filerow" hidden><input type="file" id="file" accept="video/*"></div>
+    <div class="row" id="imgrow" hidden><input type="file" id="imgfile" accept="image/*"></div>
     <div class="row">
       <button id="pick">モニタを選ぶ</button>
       <button id="go" disabled>映す</button>
@@ -99,7 +101,19 @@ const hex = (b, n = 48) => Array.from(b.subarray(0, n), (x) => x.toString(16).pa
 
 // ---------------------------------------------------------------- 映すもの
 let srcVideo = null, srcStream = null;
-$('src').addEventListener('change', () => { $('filerow').hidden = $('src').value !== 'file'; });
+let srcImage = null;   // 静止画(選んだ時点で読み込み、プレビューにも出す)
+$('src').addEventListener('change', () => {
+  $('filerow').hidden = $('src').value !== 'file';
+  $('imgrow').hidden = $('src').value !== 'image';
+});
+$('imgfile').addEventListener('change', async () => {
+  const f = $('imgfile').files[0];
+  if (srcImage) srcImage.close();
+  srcImage = null;
+  if (!f) return;
+  try { srcImage = await createImageBitmap(f); } catch (e) { fail(new Error('画像を読み込めません: ' + e.message)); }
+});
+const stillMode = () => $('src').value === 'image';
 // Android の Chrome は画面共有(getDisplayMedia)が使えない。PC の Chrome では使える
 if (/Android/i.test(navigator.userAgent) || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
   const o = $('src').querySelector('option[value=screen]');
@@ -109,6 +123,7 @@ async function openSource() {
   closeSource();
   const v = $('src').value;
   if (v === 'pattern') return;
+  if (v === 'image') { if (!srcImage) throw new Error('画像ファイルを選んでください'); return; }
   srcVideo = document.createElement('video');
   srcVideo.muted = true; srcVideo.playsInline = true; srcVideo.loop = true;
   if (v.startsWith('camera')) {
@@ -153,7 +168,10 @@ function drawFrame(t) {
   const W = cv.width, H = cv.height;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.save();
-  if (!srcVideo) drawPattern(W, H, t);
+  if (stillMode() && srcImage) {      // 縦横比を保って画面いっぱいに(はみ出しは切る)
+    const iw = srcImage.width, ih = srcImage.height, sc = Math.max(W / iw, H / ih);
+    ctx.drawImage(srcImage, (W - iw * sc) / 2, (H - ih * sc) / 2, iw * sc, ih * sc);
+  } else if (!srcVideo) drawPattern(W, H, t);
   else if (srcVideo.videoWidth) {     // 縦横比を保って画面いっぱいに(はみ出しは切る)
     const vw = srcVideo.videoWidth, vh = srcVideo.videoHeight, sc = Math.max(W / vw, H / vh);
     const dw = vw * sc, dh = vh * sc;
@@ -345,6 +363,20 @@ async function start() {
     running = true; firstSent = false; needKey = true; frameNo = 0; inflight = 0;
     Object.assign(tx, { frames: 0, bytes: 0, dropped: 0, lastFrames: 0, lastBytes: 0 });
     t0 = performance.now(); tx.lastT = t0;
+    if (stillMode()) {                             // 静止画: キーフレームを 1 枚だけ送って終わる
+      drawFrame(0);
+      const f1 = new VideoFrame(cv, { timestamp: 0 });
+      encoder.encode(f1, { keyFrame: true }); f1.close();
+      await encoder.flush();
+      await sendChain;
+      const n = tx.frames, bytes = tx.bytes;
+      await stop(false);
+      if (!n) throw new Error('静止画を送れませんでした');
+      log(`== 静止画を 1 枚送りました (${bytes} バイト)`);
+      $('s-tx').textContent = `静止画 1 枚 / ${bytes} バイト`;
+      status('静止画を送りました。次の映像を送るまでモニタに残ります', 'ok');
+      return;
+    }
     timer = setInterval(tick, 1000 / FPS);
     status('映しています', 'ok');
     log('== 映像の送信を開始');
