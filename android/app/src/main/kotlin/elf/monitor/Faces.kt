@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -44,6 +45,20 @@ object Faces {
 }
 
 private val WEEKDAYS = arrayOf("日", "月", "火", "水", "木", "金", "土")
+
+private val inkBounds = Rect()
+
+/**
+ * 文字を、実際に描かれる線の範囲で左右の中央にそろえて描く。
+ * 全角の丸括弧は文字の枠の片側に寄っているので、枠でそろえると中央がずれて見える。
+ */
+fun Canvas.drawTextCentered(text: String, cx: Float, y: Float, paint: Paint) {
+    val align = paint.textAlign
+    paint.textAlign = Paint.Align.LEFT
+    paint.getTextBounds(text, 0, text.length, inkBounds)
+    drawText(text, cx - (inkBounds.left + inkBounds.right) / 2f, y, paint)
+    paint.textAlign = align
+}
 private val AMBER = Color.rgb(0xff, 0xb3, 0x00)
 
 class DigitalClockFace(private val w: Int, private val h: Int) : Face {
@@ -84,7 +99,7 @@ class DigitalClockFace(private val w: Int, private val h: Int) : Face {
         val ss = now.get(Calendar.SECOND)
 
         val date = "${now.get(Calendar.MONTH) + 1}月${now.get(Calendar.DAY_OF_MONTH)}日（${WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1]}）"
-        c.drawText(date, cx, h * 0.27f, datePaint)
+        c.drawTextCentered(date, cx, h * 0.27f, datePaint)
 
         c.drawText("%d:%02d".format(now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE)), cx, h * 0.53f, timePaint)
 
@@ -167,8 +182,8 @@ class AnalogClockFace(private val w: Int, private val h: Int) : Face {
 
         // 日付(文字盤の下の余白)
         val dateY = (cy + r + h) / 2f + datePaint.textSize * 0.25f
-        c.drawText("${now.get(Calendar.MONTH) + 1}/${now.get(Calendar.DAY_OF_MONTH)}（${WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1]}）",
-                   cx, dateY, datePaint)
+        c.drawTextCentered("${now.get(Calendar.MONTH) + 1}/${now.get(Calendar.DAY_OF_MONTH)}（${WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1]}）",
+                           cx, dateY, datePaint)
 
         c.ray((hh + mm / 60f) * 30f, -0.1f, 0.5f, hourHand)
         c.ray((mm + ss / 60f) * 6f, -0.1f, 0.76f, minuteHand)

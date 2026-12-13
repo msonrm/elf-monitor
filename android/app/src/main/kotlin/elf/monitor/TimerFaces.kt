@@ -15,7 +15,6 @@ import java.util.Calendar
 private const val GRACE_MS = 5_000L
 private val AMBER = Color.rgb(0xff, 0xb3, 0x00)
 private val TRACK = Color.rgb(0x2a, 0x2a, 0x32)
-private val GRAY_TEXT = Color.rgb(0xb0, 0xb0, 0xb8)
 
 /** 指定した分数のカウントダウン。残り時間を数字と輪で見せる */
 class CountdownFace(
@@ -45,7 +44,7 @@ class CountdownFace(
         fontFeatureSettings = "tnum"
     }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GRAY_TEXT
+        color = Color.WHITE
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textAlign = Paint.Align.CENTER
         textSize = w * 0.085f
@@ -76,7 +75,7 @@ class CountdownFace(
                 c.drawArc(oval, -90f, 360f * (start - t) / GRACE_MS, false, arc)
                 big.color = AMBER
                 c.drawText(((start - t + 999) / 1000).toString(), cx, textY, big)
-                c.drawText("まもなく開始", cx, labelY, label)
+                c.drawTextCentered(name, cx, labelY, label)
             }
             t < start + total -> {               // 数えている
                 val left = start + total - t
@@ -86,7 +85,7 @@ class CountdownFace(
                 val sec = (left + 999) / 1000
                 big.color = Color.WHITE
                 c.drawText("%d:%02d".format(sec / 60, sec % 60), cx, textY, big)
-                c.drawText(name, cx, labelY, label)
+                c.drawTextCentered(name, cx, labelY, label)
             }
             else -> {                            // 終わり: 赤く点滅
                 if (!buzzed) { buzzed = true; buzz(longArrayOf(0, 400, 200, 400, 200, 800)) }
@@ -95,7 +94,7 @@ class CountdownFace(
                 c.drawCircle(cx, cy, r, if (on) arc else track)
                 big.color = if (on) Color.rgb(0xff, 0x3b, 0x30) else Color.WHITE
                 c.drawText("0:00", cx, textY, big)
-                c.drawText("時間です", cx, labelY, label)
+                c.drawTextCentered("時間です", cx, labelY, label)
             }
         }
     }
@@ -103,7 +102,7 @@ class CountdownFace(
 
 /**
  * ポモドーロ: 25 分集中 + 5 分休憩 を 4 回。数字は出さない。
- *   輪 = いまのサイクル(1 周 30 分)。ピンクが集中、緑が休憩。過ぎた部分は暗くなり、印がいまの位置
+ *   輪 = いまのサイクル(1 周 30 分)。赤が集中、緑が休憩。過ぎた部分は暗くなり、白い印がいまの位置
  *   下の丸 = 4 サイクルの並び(大きい丸が集中、小さい丸が休憩)。下線がいまの位置
  */
 class PomodoroFace(
@@ -122,19 +121,24 @@ class PomodoroFace(
     private var start = 0L
     private var lastPhase = -1
 
-    private val focusOn = Color.rgb(0xff, 0x8a, 0x80)
-    private val focusDim = Color.rgb(0x4a, 0x24, 0x24)
-    private val restOn = Color.rgb(0x81, 0xc7, 0x84)
-    private val restDim = Color.rgb(0x20, 0x3a, 0x22)
-    private val focusMark = Color.rgb(0xff, 0x3b, 0x30)
-    private val restMark = Color.rgb(0x34, 0xc7, 0x59)
+    private val focusOn = Color.rgb(0xff, 0x2d, 0x20)
+    private val focusDim = Color.rgb(0x55, 0x14, 0x10)
+    private val restOn = Color.rgb(0x20, 0xd0, 0x50)
+    private val restDim = Color.rgb(0x0c, 0x48, 0x1a)
 
+    // 輪は外側の大きさを保ったまま、内側へ太くする
     private val cx = w / 2f
-    private val cy = h * 0.42f
-    private val r = w * 0.37f
-    private val oval = RectF(cx - r, cy - r, cx + r, cy + r)
+    private val cy = h * 0.385f
+    private val outer = w * 0.40f
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = w * 0.085f
+        style = Paint.Style.STROKE; strokeWidth = w * 0.15f
+    }
+    private val r = outer - ring.strokeWidth / 2   // 線の中心の半径
+    private val oval = RectF(cx - r, cy - r, cx + r, cy + r)
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textSize = w * 0.085f
     }
     private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = w * 0.03f; strokeCap = Paint.Cap.ROUND
@@ -190,9 +194,9 @@ class PomodoroFace(
             val a = Math.toRadians(doneDeg.toDouble())
             val sx = Math.sin(a).toFloat()
             val sy = -Math.cos(a).toFloat()
-            val r0 = r - ring.strokeWidth * 0.85f
-            val r1 = r + ring.strokeWidth * 0.85f
-            mark.color = if (resting) restMark else focusMark
+            val r0 = r - ring.strokeWidth * 0.62f
+            val r1 = r + ring.strokeWidth * 0.62f
+            mark.color = Color.WHITE
             c.drawLine(cx + sx * r0, cy + sy * r0, cx + sx * r1, cy + sy * r1, mark)
         }
 
@@ -202,7 +206,8 @@ class PomodoroFace(
         val gap = w * 0.032f
         val sizes = (0 until CYCLES * 2).map { if (it % 2 == 0) big else small }
         val totalW = sizes.sumOf { (it * 2).toDouble() }.toFloat() + gap * (sizes.size - 1)
-        val y = (cy + r + ring.strokeWidth / 2 + h) / 2f - big * 0.6f
+        val labelY = h * 0.925f
+        val y = (cy + outer + labelY - label.textSize) / 2f
         var x = cx - totalW / 2
         for ((i, rad) in sizes.withIndex()) {
             val isFocus = i % 2 == 0
@@ -219,5 +224,7 @@ class PomodoroFace(
             }
             x += rad * 2 + gap
         }
+
+        c.drawTextCentered("ポモドーロタイマー", cx, labelY, label)
     }
 }

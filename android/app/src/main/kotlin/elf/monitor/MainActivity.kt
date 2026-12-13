@@ -150,6 +150,14 @@ class MainActivity : Activity() {
             isChecked = Settings.autoStart(this@MainActivity)
             setOnCheckedChangeListener { _, on -> Settings.setAutoStart(this@MainActivity, on) }
         })
+        root.addView(CheckBox(this).apply {
+            text = "左右反転（モニタのスイッチが Mirror のとき）"
+            isChecked = Settings.mirror(this@MainActivity)
+            setOnCheckedChangeListener { _, on ->
+                Settings.setMirror(this@MainActivity, on)
+                AppLog.add("左右反転: ${if (on) "オン" else "オフ"}")
+            }
+        })
         batteryView = TextView(this).apply { textSize = 13f }
         batteryButton = button("電池の最適化を外す") { requestBatteryExemption() }
         root.addView(batteryView)

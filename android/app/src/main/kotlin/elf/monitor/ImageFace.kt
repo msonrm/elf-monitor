@@ -65,8 +65,8 @@ class ImageFace(private val ctx: Context, private val w: Int, private val h: Int
         c.drawColor(Color.BLACK)
         val img = current()
         if (img == null) {
-            c.drawText("画像が", w / 2f, h * 0.45f, text)
-            c.drawText("選ばれていません", w / 2f, h * 0.45f + text.textSize * 1.4f, text)
+            c.drawTextCentered("画像が", w / 2f, h * 0.45f, text)
+            c.drawTextCentered("選ばれていません", w / 2f, h * 0.45f + text.textSize * 1.4f, text)
             return
         }
         val s = minOf(w.toFloat() / img.width, h.toFloat() / img.height)

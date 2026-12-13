@@ -18,6 +18,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -209,13 +210,15 @@ class DisplayService : Service() {
             val h = encoder.height
             val faces = Faces.all(this, w, h, FaceClock(), ::buzz)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val flipped = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
 
             // 最初の 1 枚をエンコードして avcC(SPS/PPS)を得る
             val t0 = SystemClock.elapsedRealtimeNanos()
             var shown = faceIndex
             faces[shown].onShow()
             faces[shown].draw(bmp, Calendar.getInstance())
-            val first = encoder.encode(bmp, 0)
+            val first = encoder.encode(forMonitor(bmp, flipped), 0)
+            latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
             val avcc = encoder.avcc ?: throw ElfException("エンコーダから avcC が得られません")
 
             AppLog.setStatus("モニタと握手しています")
@@ -243,7 +246,7 @@ class DisplayService : Service() {
                 faces[fi].draw(bmp, Calendar.getInstance())
                 latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 val pts = SystemClock.elapsedRealtimeNanos() - t0
-                val f = encoder.encode(bmp, pts / 1000)
+                val f = encoder.encode(forMonitor(bmp, flipped), pts / 1000)
                 elf.sendFrame(f.sample, pts, f.keyframe)
                 frames++
                 bytes += f.bytes
@@ -262,6 +265,15 @@ class DisplayService : Service() {
             worker = null
             main.post { stopSelf() }
         }
+    }
+
+    /** モニタに送る絵。左右反転の設定なら、裏返した絵を dst に描いて返す(プレビューは反転しない) */
+    private fun forMonitor(src: Bitmap, dst: Bitmap): Bitmap {
+        if (!Settings.mirror(this)) return src
+        val c = Canvas(dst)
+        c.scale(-1f, 1f, src.width / 2f, 0f)
+        c.drawBitmap(src, 0f, 0f, null)
+        return dst
     }
 
     /** スマホを振動させる(タイマーの終わりなど)。画面が消えていても届くよう、アラームとして鳴らす */
