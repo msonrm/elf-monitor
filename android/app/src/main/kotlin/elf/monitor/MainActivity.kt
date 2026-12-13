@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private val um by lazy { getSystemService(USB_SERVICE) as UsbManager }
+    private var receiverRegistered = false
 
     // プレビュー(パネルの角丸も付ける)。映しているときはモニタに送っている絵そのもの、
     // 止めているときはここで描く(長押しでタイマーを 5 分進められる。モニタには影響しない)
@@ -187,6 +188,7 @@ class MainActivity : Activity() {
         val filter = IntentFilter(ACTION_USB_PERMISSION)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(permissionReceiver, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(permissionReceiver, filter)
+        receiverRegistered = true
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -213,7 +215,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        unregisterReceiver(permissionReceiver)
+        // 確認用の書き出しで起動したときは、登録せずに閉じている
+        if (receiverRegistered) unregisterReceiver(permissionReceiver)
         super.onDestroy()
     }
 
