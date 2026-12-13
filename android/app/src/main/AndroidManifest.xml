@@ -14,7 +14,7 @@
         android:allowBackup="false">
 
         <activity
-            android:name=".MainActivity"
+            android:name="elf.monitor.MainActivity"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
@@ -31,7 +31,7 @@
         </activity>
 
         <service
-            android:name=".ClockService"
+            android:name="elf.monitor.ClockService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
     </application>
