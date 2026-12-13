@@ -1,8 +1,9 @@
 // MainActivity.kt
-// 操作画面: モニタの状態、「時計を映す」「止める」、ログ。
+// 操作画面: モニタの状態、表示の選択、開始・停止、設定、ログ。
 package elf.monitor
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -12,13 +13,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -31,22 +39,50 @@ class MainActivity : Activity() {
 
     private lateinit var statusView: TextView
     private lateinit var deviceView: TextView
+    private lateinit var faceView: TextView
+    private lateinit var batteryView: TextView
+    private lateinit var batteryButton: Button
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private val um by lazy { getSystemService(USB_SERVICE) as UsbManager }
 
+    // プレビュー(モニタに映るのと同じ絵。パネルの角丸も付ける)
+    private lateinit var preview: ImageView
+    private val previewBmp = Bitmap.createBitmap(240, 296, Bitmap.Config.ARGB_8888)
+    private val previewFaces = Faces.all(240, 296)
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            previewFaces[Settings.faceIndex(this@MainActivity).mod(previewFaces.size)]
+                .draw(previewBmp, java.util.Calendar.getInstance())
+            preview.invalidate()
+            ui.postDelayed(this, 1000 - System.currentTimeMillis() % 1000 + 5)
+        }
+    }
+
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != ACTION_USB_PERMISSION) return
             if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
                 AppLog.add("USB の許可をもらいました")
-                startClock()
+                DisplayService.start(this@MainActivity, "ボタン")
             } else {
                 AppLog.setStatus("USB の許可がもらえませんでした")
             }
         }
+    }
+
+    private fun row(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        views.forEach { addView(it) }
+    }
+
+    private fun button(text: String, onClick: () -> Unit) = Button(this).apply {
+        this.text = text
+        setOnClickListener { onClick() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,25 +90,54 @@ class MainActivity : Activity() {
         val dp = resources.displayMetrics.density
         val pad = (16 * dp).toInt()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // 見出しはタイトルバー(アプリ名)に任せる
         deviceView = TextView(this).apply { textSize = 15f }
         statusView = TextView(this).apply { textSize = 17f; setPadding(0, pad / 2, 0, pad / 2) }
         root.addView(deviceView)
         root.addView(statusView)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START }
-        startButton = Button(this).apply { text = "時計を映す"; setOnClickListener { onStartClicked() } }
-        stopButton = Button(this).apply { text = "止める"; setOnClickListener { ClockService.stop(this@MainActivity) } }
-        val copyButton = Button(this).apply { text = "ログをコピー"; setOnClickListener { copyLog() } }
-        row.addView(startButton)
-        row.addView(stopButton)
-        row.addView(copyButton)
-        root.addView(row)
+        startButton = button("映す") { onStartClicked() }
+        stopButton = button("止める") { DisplayService.stop(this) }
+        root.addView(row(startButton, stopButton))
 
+        faceView = TextView(this).apply { textSize = 17f; setPadding(pad / 2, 0, pad / 2, 0) }
+        preview = ImageView(this).apply {
+            setImageBitmap(previewBmp)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, view.width * 50f / 240f)
+                }
+            }
+        }
+        val previewRow = row(preview, LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, 0, 0, 0)
+            addView(faceView)
+            addView(row(button("◀") { DisplayService.prev(this@MainActivity) },
+                        button("▶") { DisplayService.next(this@MainActivity) }))
+        })
+        preview.layoutParams = LinearLayout.LayoutParams((120 * dp).toInt(), (148 * dp).toInt())
+        root.addView(previewRow)
+        root.addView(TextView(this).apply {
+            textSize = 13f
+            text = "映しているあいだは、スマホの音量ボタン（＋で次、−で前）や通知でも切り替えられます。画面が消えていても使えます。"
+            setPadding(0, 0, 0, pad / 2)
+        })
+
+        root.addView(CheckBox(this).apply {
+            text = "モニタをつないだら自動で映す"
+            isChecked = Settings.autoStart(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Settings.setAutoStart(this@MainActivity, on) }
+        })
+        batteryView = TextView(this).apply { textSize = 13f }
+        batteryButton = button("電池の最適化を外す") { requestBatteryExemption() }
+        root.addView(batteryView)
+        root.addView(batteryButton)
+
+        root.addView(row(button("ログをコピー") { copyLog() }))
         logView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 11f
@@ -97,27 +162,18 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        handleIntent(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) AppLog.add("モニタがつながりました")
-        refresh()
     }
 
     override fun onResume() {
         super.onResume()
         AppLog.listener = { refresh() }
         refresh()
+        ui.post(tick)
     }
 
     override fun onPause() {
         AppLog.listener = null
+        ui.removeCallbacks(tick)
         super.onPause()
     }
 
@@ -125,6 +181,9 @@ class MainActivity : Activity() {
         unregisterReceiver(permissionReceiver)
         super.onDestroy()
     }
+
+    private fun ignoringBatteryOptimizations() =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun refresh() {
         val dev = UsbLink.find(um)
@@ -134,8 +193,13 @@ class MainActivity : Activity() {
             else -> "モニタ: ${dev.productName ?: "Elfcast"}（許可なし）"
         }
         statusView.text = AppLog.status
-        startButton.isEnabled = !ClockService.running
-        stopButton.isEnabled = ClockService.running
+        faceView.text = Faces.names[Settings.faceIndex(this).mod(Faces.names.size)]
+        startButton.isEnabled = !DisplayService.running
+        stopButton.isEnabled = DisplayService.running
+        val exempt = ignoringBatteryOptimizations()
+        batteryView.text = if (exempt) "電池の最適化: 制限なし（画面が消えていても自動で始められます）"
+                           else "電池の最適化: あり（画面が消えているときに自動で始められないことがあります）"
+        batteryButton.visibility = if (exempt) View.GONE else View.VISIBLE
         val atBottom = !logScroll.canScrollVertically(1)
         logView.text = AppLog.text()
         if (atBottom) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
@@ -148,7 +212,7 @@ class MainActivity : Activity() {
             return
         }
         if (um.hasPermission(dev)) {
-            startClock()
+            DisplayService.start(this, "ボタン")
         } else {
             AppLog.add("USB の許可を求めます")
             val pi = PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName),
@@ -157,10 +221,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startClock() {
-        ClockService.start(this)
-        startButton.isEnabled = false
-        stopButton.isEnabled = true
+    @SuppressLint("BatteryLife")
+    private fun requestBatteryExemption() {
+        startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                             Uri.parse("package:$packageName")))
     }
 
     private fun copyLog() {
