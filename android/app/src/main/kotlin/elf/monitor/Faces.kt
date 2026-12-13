@@ -3,24 +3,44 @@
 // 大事なものは真ん中に寄せる。
 package elf.monitor
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import java.util.Calendar
 
 /** モニタに映す表示 1 つぶん。1 秒ごとに draw が呼ばれる */
 interface Face {
     val name: String
+    /** この表示に切り替わったとき(サービスの開始時も)に呼ばれる。タイマーはここから数え始める */
+    fun onShow() {}
     fun draw(bmp: Bitmap, now: Calendar)
+}
+
+/** タイマーが使う時計。プレビューでは早送りできる(offsetMs を足す) */
+class FaceClock {
+    @Volatile var offsetMs = 0L
+    fun now(): Long = SystemClock.elapsedRealtime() + offsetMs
 }
 
 /** 表示の一覧。音量ボタンや画面のボタンで、この順に切り替わる */
 object Faces {
-    fun all(w: Int, h: Int): List<Face> = listOf(DigitalClockFace(w, h), AnalogClockFace(w, h))
-    val names = listOf("デジタル時計", "アナログ時計")
+    const val IMAGE = 2
+    val names = listOf("デジタル時計", "アナログ時計", "画像", "3分タイマー", "ポモドーロ")
+
+    /** buzz: スマホを振動させる(タイマーの終わりなど)。プレビューでは何もしない */
+    fun all(ctx: Context, w: Int, h: Int, clock: FaceClock = FaceClock(),
+            buzz: (LongArray) -> Unit = {}): List<Face> = listOf(
+        DigitalClockFace(w, h),
+        AnalogClockFace(w, h),
+        ImageFace(ctx, w, h),
+        CountdownFace(w, h, clock, buzz, minutes = 3),
+        PomodoroFace(w, h, clock, buzz),
+    ).also { list -> check(list.map { it.name } == names) }
 }
 
 private val WEEKDAYS = arrayOf("日", "月", "火", "水", "木", "金", "土")

@@ -31,6 +31,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import elf.proto.ElfException
 import elf.proto.ElfSession
 import java.util.Calendar
@@ -43,10 +47,16 @@ class DisplayService : Service() {
         private const val ACTION_STOP = "elf.monitor.STOP"
         private const val ACTION_NEXT = "elf.monitor.NEXT"
         private const val ACTION_PREV = "elf.monitor.PREV"
+        private const val ACTION_SELECT = "elf.monitor.SELECT"
+        private const val EXTRA_INDEX = "index"
         private const val CHANNEL = "display"
         private const val NOTIFY_ID = 1
 
         @Volatile var running = false
+            private set
+
+        /** いまモニタに送っている絵(操作画面のプレビュー用) */
+        @Volatile var latestFrame: Bitmap? = null
             private set
 
         /** 始める。裏から呼ばれて Android に断られたら false */
@@ -64,19 +74,21 @@ class DisplayService : Service() {
         fun stop(ctx: Context) = send(ctx, ACTION_STOP)
         fun next(ctx: Context) = send(ctx, ACTION_NEXT)
         fun prev(ctx: Context) = send(ctx, ACTION_PREV)
+        fun select(ctx: Context, index: Int) = send(ctx, ACTION_SELECT, index)
 
-        private fun send(ctx: Context, action: String) {
+        private fun send(ctx: Context, action: String, index: Int = 0) {
             if (!running) {
                 // 動いていないときは、表示の選択だけ覚えておく
                 val n = Faces.names.size
                 when (action) {
                     ACTION_NEXT -> Settings.setFaceIndex(ctx, (Settings.faceIndex(ctx) + 1).mod(n))
                     ACTION_PREV -> Settings.setFaceIndex(ctx, (Settings.faceIndex(ctx) - 1).mod(n))
+                    ACTION_SELECT -> Settings.setFaceIndex(ctx, index.mod(n))
                 }
                 AppLog.listener?.invoke()
                 return
             }
-            ctx.startService(Intent(ctx, DisplayService::class.java).setAction(action))
+            ctx.startService(Intent(ctx, DisplayService::class.java).setAction(action).putExtra(EXTRA_INDEX, index))
         }
     }
 
@@ -116,6 +128,11 @@ class DisplayService : Service() {
             }
             ACTION_NEXT -> { switchFace(+1, "通知/アプリ"); return START_NOT_STICKY }
             ACTION_PREV -> { switchFace(-1, "通知/アプリ"); return START_NOT_STICKY }
+            ACTION_SELECT -> {
+                val i = intent.getIntExtra(EXTRA_INDEX, 0)
+                switchFace(i - faceIndex, "指定", force = true)
+                return START_NOT_STICKY
+            }
         }
         faceIndex = Settings.faceIndex(this).mod(Faces.names.size)
         if (session == null) session = createSession()
@@ -134,9 +151,9 @@ class DisplayService : Service() {
     }
 
     // ---------------------------------------------------------------- 表示の切り替え
-    private fun switchFace(step: Int, by: String) {
+    private fun switchFace(step: Int, by: String, force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastSwitch < 250) return   // 長押しの連打を間引く
+        if (!force && now - lastSwitch < 250) return   // 長押しの連打を間引く
         lastSwitch = now
         faceIndex = (faceIndex + step).mod(Faces.names.size)
         Settings.setFaceIndex(this, faceIndex)
@@ -190,12 +207,14 @@ class DisplayService : Service() {
             encoder = FrameEncoder.create(fps = 1)
             val w = encoder.width
             val h = encoder.height
-            val faces = Faces.all(w, h)
+            val faces = Faces.all(this, w, h, FaceClock(), ::buzz)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
 
             // 最初の 1 枚をエンコードして avcC(SPS/PPS)を得る
             val t0 = SystemClock.elapsedRealtimeNanos()
-            faces[faceIndex].draw(bmp, Calendar.getInstance())
+            var shown = faceIndex
+            faces[shown].onShow()
+            faces[shown].draw(bmp, Calendar.getInstance())
             val first = encoder.encode(bmp, 0)
             val avcc = encoder.avcc ?: throw ElfException("エンコーダから avcC が得られません")
 
@@ -208,7 +227,6 @@ class DisplayService : Service() {
 
             var frames = 1L
             var bytes = first.bytes.toLong()
-            var shown = faceIndex
             wake.clear()
             while (!stopping) {
                 // 次の秒の切り替わりまで待つ(表示を切り替えたら、すぐ描く)
@@ -217,8 +235,13 @@ class DisplayService : Service() {
                 if (stopping) break
                 if (!elf.isOpen) throw ElfException(elf.closedReason ?: "モニタとの通信が切れました")
                 val fi = faceIndex
-                if (fi != shown) { shown = fi; AppLog.setStatus("映しています: ${Faces.names[fi]}") }
+                if (fi != shown) {
+                    shown = fi
+                    faces[fi].onShow()
+                    AppLog.setStatus("映しています: ${Faces.names[fi]}")
+                }
                 faces[fi].draw(bmp, Calendar.getInstance())
+                latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 val pts = SystemClock.elapsedRealtimeNanos() - t0
                 val f = encoder.encode(bmp, pts / 1000)
                 elf.sendFrame(f.sample, pts, f.keyframe)
@@ -235,9 +258,21 @@ class DisplayService : Service() {
             try { elf?.close() } catch (_: Exception) {}
             try { encoder?.close() } catch (_: Exception) {}
             running = false
+            latestFrame = null
             worker = null
             main.post { stopSelf() }
         }
+    }
+
+    /** スマホを振動させる(タイマーの終わりなど)。画面が消えていても届くよう、アラームとして鳴らす */
+    private fun buzz(pattern: LongArray) {
+        val v: Vibrator = if (Build.VERSION.SDK_INT >= 31)
+            getSystemService(VibratorManager::class.java).defaultVibrator
+        else @Suppress("DEPRECATION") getSystemService(Vibrator::class.java)
+        val effect = VibrationEffect.createWaveform(pattern, -1)
+        if (Build.VERSION.SDK_INT >= 33) v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        else @Suppress("DEPRECATION") v.vibrate(effect, android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ALARM).build())
     }
 
     override fun onDestroy() {

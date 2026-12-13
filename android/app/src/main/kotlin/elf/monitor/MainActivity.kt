@@ -35,6 +35,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "elf.monitor.USB_PERMISSION"
+        private const val PICK_IMAGE = 10
     }
 
     private lateinit var statusView: TextView
@@ -48,16 +49,27 @@ class MainActivity : Activity() {
     private lateinit var stopButton: Button
     private val um by lazy { getSystemService(USB_SERVICE) as UsbManager }
 
-    // プレビュー(モニタに映るのと同じ絵。パネルの角丸も付ける)
+    // プレビュー(パネルの角丸も付ける)。映しているときはモニタに送っている絵そのもの、
+    // 止めているときはここで描く(長押しでタイマーを 5 分進められる。モニタには影響しない)
     private lateinit var preview: ImageView
     private val previewBmp = Bitmap.createBitmap(240, 296, Bitmap.Config.ARGB_8888)
-    private val previewFaces = Faces.all(240, 296)
+    private val previewClock = FaceClock()
+    private val previewFaces by lazy { Faces.all(this, 240, 296, previewClock) }
+    private var previewShown = -1
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
-            previewFaces[Settings.faceIndex(this@MainActivity).mod(previewFaces.size)]
-                .draw(previewBmp, java.util.Calendar.getInstance())
-            preview.invalidate()
+            val live = DisplayService.latestFrame
+            if (DisplayService.running && live != null) {
+                preview.setImageBitmap(live)
+                previewShown = -1
+            } else {
+                val i = Settings.faceIndex(this@MainActivity).mod(previewFaces.size)
+                if (i != previewShown) { previewShown = i; previewClock.offsetMs = 0; previewFaces[i].onShow() }
+                previewFaces[i].draw(previewBmp, java.util.Calendar.getInstance())
+                preview.setImageBitmap(previewBmp)
+                preview.invalidate()
+            }
             ui.postDelayed(this, 1000 - System.currentTimeMillis() % 1000 + 5)
         }
     }
@@ -120,7 +132,13 @@ class MainActivity : Activity() {
                         button("▶") { DisplayService.next(this@MainActivity) }))
         })
         preview.layoutParams = LinearLayout.LayoutParams((120 * dp).toInt(), (148 * dp).toInt())
+        preview.setOnLongClickListener {
+            previewClock.offsetMs += 5 * 60_000L
+            ui.removeCallbacks(tick); ui.post(tick)
+            true
+        }
         root.addView(previewRow)
+        root.addView(row(button("画像を選ぶ") { pickImage() }))
         root.addView(TextView(this).apply {
             textSize = 13f
             text = "映しているあいだは、スマホの音量ボタン（＋で次、−で前）や通知でも切り替えられます。画面が消えていても使えます。"
@@ -225,6 +243,26 @@ class MainActivity : Activity() {
     private fun requestBatteryExemption() {
         startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                              Uri.parse("package:$packageName")))
+    }
+
+    private fun pickImage() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                   .setType("image/*"), PICK_IMAGE)
+    }
+
+    @Deprecated("Activity の古い API だが、依存ライブラリなしで使える")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || uri == null) return
+        Thread {
+            try {
+                ImageStore.save(this, uri)
+                runOnUiThread { DisplayService.select(this, Faces.IMAGE); refresh() }
+            } catch (e: Exception) {
+                AppLog.setStatus("画像を読めません: ${e.message}")
+            }
+        }.start()
     }
 
     private fun copyLog() {
