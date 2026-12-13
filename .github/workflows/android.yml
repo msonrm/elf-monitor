@@ -1,0 +1,55 @@
+name: android
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - 'elfproto.js'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # 正解データが、いまの Web 版 elfproto.js と食い違っていないか
+      - name: 正解データの確認
+        run: node tools/make_golden.js | diff - proto/src/test/resources/golden.txt
+
+      # 署名の鍵(固定。鍵が変わると上書きインストールできない)
+      - name: 署名の鍵を用意
+        env:
+          ELF_KEYSTORE_B64: ${{ secrets.ELF_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ELF_KEYSTORE_B64" ]; then
+            echo "$ELF_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/elf.jks"
+            echo "ELF_KEYSTORE=$RUNNER_TEMP/elf.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ELF_KEYSTORE_B64 がないので、その場限りの鍵で署名します"
+          fi
+
+      - name: テストとビルド
+        env:
+          ELF_KEYSTORE_PASSWORD: ${{ secrets.ELF_KEYSTORE_PASSWORD }}
+        run: ./gradlew --no-daemon :proto:test :app:assembleDebug
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: elf-monitor-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 30
