@@ -99,6 +99,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.hasExtra("elf.render") == true) { renderSamples(); finish(); return }
         val dp = resources.displayMetrics.density
         val pad = (16 * dp).toInt()
 
@@ -251,6 +252,38 @@ class MainActivity : Activity() {
     private fun requestBatteryExemption() {
         startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                              Uri.parse("package:$packageName")))
+    }
+
+    /**
+     * 確認用: 各表示を決まった時刻の状態で files/render/ に PNG で書き出す(画面は操作しない)。
+     *   adb shell am start -n io.github.msonrm.elfmonitor/elf.monitor.MainActivity --ez elf.render true
+     *   adb exec-out run-as io.github.msonrm.elfmonitor cat files/render/<名前>.png > <名前>.png
+     */
+    private fun renderSamples() {
+        val dir = java.io.File(filesDir, "render").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+        val clock = FaceClock()
+        val faces = Faces.all(this, 240, 296, clock)
+        val bmp = Bitmap.createBitmap(240, 296, Bitmap.Config.ARGB_8888)
+        val now = java.util.Calendar.getInstance()
+        fun out(name: String, face: Face, afterMs: Long) {
+            clock.offsetMs = afterMs
+            face.draw(bmp, now)
+            java.io.File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val min = 60_000L
+        // (名前, 表示の番号, 切り替えてからの時間)
+        val samples = listOf(
+            Triple("digital", 0, 0L), Triple("analog", 1, 0L), Triple("image", 2, 0L),
+            Triple("timer_grace", 3, 1_000L), Triple("timer_run", 3, 5_000L + 47_000L), Triple("timer_end", 3, 5_000L + 3 * min),
+            Triple("pomo_grace", 4, 1_000L), Triple("pomo_10m", 4, 5_000L + 10 * min), Triple("pomo_rest", 4, 5_000L + 27 * min),
+            Triple("pomo_c3", 4, 5_000L + 75 * min), Triple("pomo_done", 4, 5_000L + 121 * min),
+        )
+        for ((name, i, after) in samples) {
+            clock.offsetMs = 0
+            faces[i].onShow()
+            out(name, faces[i], after)
+        }
+        AppLog.add("確認用の絵を書き出しました: ${dir.path}")
     }
 
     private fun pickImage() {
