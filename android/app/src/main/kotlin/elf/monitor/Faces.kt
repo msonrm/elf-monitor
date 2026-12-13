@@ -82,9 +82,10 @@ class DigitalClockFace(private val w: Int, private val h: Int) : Face {
 class AnalogClockFace(private val w: Int, private val h: Int) : Face {
     override val name = "アナログ時計"
 
+    // 文字盤は少し上に寄せ、下の余白に日付を置く(針に隠れない)
+    private val r = minOf(w, h) * 0.43f
     private val cx = w / 2f
-    private val cy = h / 2f
-    private val r = minOf(w, h) * 0.46f
+    private val cy = h / 2f - h * 0.035f
 
     private val dialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x16, 0x16, 0x1c) }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -103,7 +104,7 @@ class AnalogClockFace(private val w: Int, private val h: Int) : Face {
         color = Color.rgb(0xb0, 0xb0, 0xb8)
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textAlign = Paint.Align.CENTER
-        textSize = r * 0.15f
+        textSize = r * 0.17f
     }
     private val hourHand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE; strokeWidth = r * 0.075f; strokeCap = Paint.Cap.ROUND
@@ -144,9 +145,10 @@ class AnalogClockFace(private val w: Int, private val h: Int) : Face {
         val mm = now.get(Calendar.MINUTE)
         val ss = now.get(Calendar.SECOND)
 
-        // 日付(6 時の側、針に隠れにくい位置)
-        c.drawText("${now.get(Calendar.MONTH) + 1}/${now.get(Calendar.DAY_OF_MONTH)} ${WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1]}",
-                   cx, cy + r * 0.5f, datePaint)
+        // 日付(文字盤の下の余白)
+        val dateY = (cy + r + h) / 2f + datePaint.textSize * 0.25f
+        c.drawText("${now.get(Calendar.MONTH) + 1}/${now.get(Calendar.DAY_OF_MONTH)}（${WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1]}）",
+                   cx, dateY, datePaint)
 
         c.ray((hh + mm / 60f) * 30f, -0.1f, 0.5f, hourHand)
         c.ray((mm + ss / 60f) * 6f, -0.1f, 0.76f, minuteHand)
