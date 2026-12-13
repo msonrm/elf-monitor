@@ -10,7 +10,7 @@ Android の Chrome から映像を映すための実験です。
 - 動作を確認した環境: Pixel 10（Android 17）の Chrome、Chromebook の Chrome（画面共有も可）
 - 必要なもの: WebUSB と WebCodecs（H.264 エンコード）が使えるブラウザ。Android・ChromeOS・PC の Chrome など
 - できないこと: Android の画面そのものを映すこと。Android の Chrome は画面共有（`getDisplayMedia`）に対応していないため、ネイティブアプリが必要です。
-- Android アプリもあります（`android/`）。いまはデジタル時計とアナログ時計を映せます。モニタの電源を入れると自動で始まり、音量ボタンで表示を切り替えられます（スマホの画面は消えたままで動きます）。
+- Android アプリもあります（`android/`）。いまは時計（デジタル・アナログ）、画像、3分タイマー、ポモドーロを映せます。モニタの電源を入れると自動で始まり、音量ボタンで表示を切り替えられます（スマホの画面は消えたままで動きます）。
 
 非公式の実験です。動作は保証しません。モニタやスマホに不具合が出ても責任は負えません。
 
@@ -79,4 +79,4 @@ USB の bulk 転送で、小さなパケットをやりとりします。
 |---|---|
 | `index.html` | 送信ページ（WebUSB + WebCodecs） |
 | `elfproto.js` | パケットの組み立て部品 |
-| `android/` | Android アプリ（いまはデジタル・アナログ時計を映せる）。詳しくは [android/README.md](android/README.md) |
+| `android/` | Android アプリ（時計・画像・タイマー）。詳しくは [android/README.md](android/README.md) |
