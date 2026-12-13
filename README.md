@@ -10,6 +10,7 @@ Android の Chrome から映像を映すための実験です。
 - 動作を確認した環境: Pixel 10（Android 17）の Chrome、Chromebook の Chrome（画面共有も可）
 - 必要なもの: WebUSB と WebCodecs（H.264 エンコード）が使えるブラウザ。Android・ChromeOS・PC の Chrome など
 - できないこと: Android の画面そのものを映すこと。Android の Chrome は画面共有（`getDisplayMedia`）に対応していないため、ネイティブアプリが必要です。
+- Android アプリもあります（`android/`）。いまは時計を映せます。画面を消しても動き続けます。
 
 非公式の実験です。動作は保証しません。モニタやスマホに不具合が出ても責任は負えません。
 
@@ -78,3 +79,4 @@ USB の bulk 転送で、小さなパケットをやりとりします。
 |---|---|
 | `index.html` | 送信ページ（WebUSB + WebCodecs） |
 | `elfproto.js` | パケットの組み立て部品 |
+| `android/` | Android アプリ（いまは時計を映せる）。詳しくは [android/README.md](android/README.md) |

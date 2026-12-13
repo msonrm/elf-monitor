@@ -58,12 +58,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
-        root.addView(TextView(this).apply {
-            text = "Elf Monitor"
-            textSize = 24f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        deviceView = TextView(this).apply { textSize = 15f; setPadding(0, pad / 2, 0, 0) }
+        // 見出しはタイトルバー(アプリ名)に任せる
+        deviceView = TextView(this).apply { textSize = 15f }
         statusView = TextView(this).apply { textSize = 17f; setPadding(0, pad / 2, 0, pad / 2) }
         root.addView(deviceView)
         root.addView(statusView)
