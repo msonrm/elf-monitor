@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -43,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var faceView: TextView
     private lateinit var batteryView: TextView
     private lateinit var batteryButton: Button
+    private lateinit var imageRow: View
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var startButton: Button
@@ -139,7 +141,8 @@ class MainActivity : Activity() {
             true
         }
         root.addView(previewRow)
-        root.addView(row(button("画像を選ぶ") { pickImage() }))
+        imageRow = row(button("画像を選ぶ") { pickImage() })
+        root.addView(imageRow)
         root.addView(TextView(this).apply {
             textSize = 13f
             text = "映しているあいだは、スマホの音量ボタン（＋で次、−で前）や通知でも切り替えられます。画面が消えていても使えます。"
@@ -191,6 +194,11 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasExtra("elf.render")) renderSamples()
+    }
+
     override fun onResume() {
         super.onResume()
         AppLog.listener = { refresh() }
@@ -220,7 +228,9 @@ class MainActivity : Activity() {
             else -> "モニタ: ${dev.productName ?: "Elfcast"}（許可なし）"
         }
         statusView.text = AppLog.status
-        faceView.text = Faces.names[Settings.faceIndex(this).mod(Faces.names.size)]
+        val face = Settings.faceIndex(this).mod(Faces.names.size)
+        faceView.text = Faces.names[face]
+        imageRow.visibility = if (face == Faces.IMAGE) View.VISIBLE else View.GONE
         startButton.isEnabled = !DisplayService.running
         stopButton.isEnabled = DisplayService.running
         val exempt = ignoringBatteryOptimizations()
@@ -286,9 +296,11 @@ class MainActivity : Activity() {
         AppLog.add("確認用の絵を書き出しました: ${dir.path}")
     }
 
+    /** システムの写真選択ツール(Android 13 以降)で選ぶ。使えない端末ではファイルの選択画面 */
     private fun pickImage() {
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                                   .setType("image/*"), PICK_IMAGE)
+        val intent = if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                     else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        startActivityForResult(intent, PICK_IMAGE)
     }
 
     @Deprecated("Activity の古い API だが、依存ライブラリなしで使える")

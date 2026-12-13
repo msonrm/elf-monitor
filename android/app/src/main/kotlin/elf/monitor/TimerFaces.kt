@@ -144,6 +144,12 @@ class PomodoroFace(
         strokeWidth = w * 0.03f; strokeCap = Paint.Cap.ROUND
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val count = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AMBER
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        textSize = w * 0.30f
+    }
 
     override fun onShow() {
         start = clock.now() + GRACE_MS
@@ -187,6 +193,11 @@ class PomodoroFace(
         val doneDeg = 360f * inCycle / CYCLE
         c.segment(0f, focusDeg, doneDeg, focusOn, focusDim)
         c.segment(focusDeg, 360f - focusDeg, doneDeg - focusDeg, restOn, restDim)
+
+        // 開始前は、輪の真ん中に 5 → 1 と数える
+        if (elapsed < 0) {
+            c.drawText(((-elapsed + 999) / 1000).toString(), cx, cy - (count.descent() + count.ascent()) / 2, count)
+        }
 
         // いまの位置の印(開始前は点滅、おわったら出さない)
         val blinkOff = elapsed < 0 && (t / 500) % 2 == 1L
