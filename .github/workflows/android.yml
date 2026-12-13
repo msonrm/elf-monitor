@@ -2,10 +2,13 @@ name: android
 
 on:
   push:
+    branches: ['**']
     paths:
       - 'android/**'
       - 'elfproto.js'
       - '.github/workflows/android.yml'
+    # v0.1.0 のようなタグを push すると、リリース版を GitHub Releases に出す(タグには paths は効かない)
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -43,13 +46,46 @@ jobs:
             echo "::warning::ELF_KEYSTORE_B64 がないので、その場限りの鍵で署名します"
           fi
 
+      - name: バージョン(タグのとき)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "ELF_VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+
       - name: テストとビルド
         env:
           ELF_KEYSTORE_PASSWORD: ${{ secrets.ELF_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon :proto:test :app:assembleDebug
+        run: ./gradlew --no-daemon :proto:test :app:assembleDebug :app:assembleRelease
 
       - uses: actions/upload-artifact@v7
         with:
           name: elf-monitor-apk
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: elf-monitor-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: elf-monitor-release-apk
+          path: out
+
+      - name: GitHub Releases に出す(プレリリース)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="elf-monitor-${GITHUB_REF_NAME}.apk"
+          mv out/*.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --prerelease \
+            --title "Elf Monitor ${GITHUB_REF_NAME}" --notes-file android/RELEASE_NOTES.md
