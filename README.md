@@ -7,7 +7,7 @@ Android の Chrome から映像を映すための実験です。
 
 モニタを USB-C でつなぎ、「モニタを選ぶ」→「映す」の順に押すと、テスト模様・カメラ・動画ファイル・静止画がモニタに映ります（PC や ChromeOS の Chrome なら画面共有も）。
 
-- 動作を確認した環境: Pixel 10（Android 17）の Chrome
+- 動作を確認した環境: Pixel 10（Android 17）の Chrome、Chromebook の Chrome（画面共有も可）
 - 必要なもの: WebUSB と WebCodecs（H.264 エンコード）が使えるブラウザ。Android・ChromeOS・PC の Chrome など
 - できないこと: Android の画面そのものを映すこと。Android の Chrome は画面共有（`getDisplayMedia`）に対応していないため、ネイティブアプリが必要です。
 
