@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     companion object {
         private const val ACTION_USB_PERMISSION = "elf.monitor.USB_PERMISSION"
         private const val PICK_IMAGE = 10
+        private const val REQ_CAMERA = 11
     }
 
     private lateinit var statusView: TextView
@@ -45,6 +46,10 @@ class MainActivity : Activity() {
     private lateinit var batteryView: TextView
     private lateinit var batteryButton: Button
     private lateinit var imageRow: View
+    private lateinit var selfieRow: View
+    private lateinit var selfieStartButton: Button
+    private lateinit var selfieStopButton: Button
+    private lateinit var shutterButton: Button
     private lateinit var logView: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var startButton: Button
@@ -144,6 +149,19 @@ class MainActivity : Activity() {
         root.addView(previewRow)
         imageRow = row(button("画像を選ぶ") { pickImage() })
         root.addView(imageRow)
+        selfieStartButton = button("撮影を始める") { onSelfieStartClicked() }
+        selfieStopButton = button("撮影を終える") { DisplayService.selfieStop(this) }
+        shutterButton = button("シャッター") { DisplayService.shutter(this) }
+        selfieRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(row(selfieStartButton, selfieStopButton, shutterButton))
+            addView(TextView(this@MainActivity).apply {
+                textSize = 13f
+                text = "背面カメラの映像をモニタに映します。撮影中は、音量ボタンがシャッターになります" +
+                       "（表示の切り替えは ◀▶ で。切り替えると撮影は終わります）。写真は「Pictures/Elf Monitor」に保存されます。"
+            })
+        }
+        root.addView(selfieRow)
         root.addView(TextView(this).apply {
             textSize = 13f
             text = "映しているあいだは、スマホの音量ボタン（＋で次、−で前）や通知でも切り替えられます。画面が消えていても使えます。"
@@ -234,6 +252,14 @@ class MainActivity : Activity() {
         val face = Settings.faceIndex(this).mod(Faces.names.size)
         faceView.text = Faces.names[face]
         imageRow.visibility = if (face == Faces.IMAGE) View.VISIBLE else View.GONE
+        selfieRow.visibility = if (face == Faces.SELFIE) View.VISIBLE else View.GONE
+        val shooting = SelfieState.active
+        selfieStartButton.isEnabled = DisplayService.running && !shooting
+        selfieStopButton.isEnabled = shooting
+        shutterButton.isEnabled = shooting
+        // 撮影中は、スマホの画面が消えないようにする(消えるとカメラが止まることがある)
+        if (shooting) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         startButton.isEnabled = !DisplayService.running
         stopButton.isEnabled = DisplayService.running
         val exempt = ignoringBatteryOptimizations()
@@ -259,6 +285,25 @@ class MainActivity : Activity() {
                                                 PendingIntent.FLAG_MUTABLE)
             um.requestPermission(dev, pi)
         }
+    }
+
+    private fun onSelfieStartClicked() {
+        if (!DisplayService.running) {
+            AppLog.setStatus("先に「映す」でモニタに映してください")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            DisplayService.selfieStart(this)
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_CAMERA) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) DisplayService.selfieStart(this)
+        else AppLog.setStatus("カメラの許可がないので、撮影できません")
     }
 
     @SuppressLint("BatteryLife")
@@ -290,6 +335,7 @@ class MainActivity : Activity() {
             Triple("timer_grace", 3, 1_000L), Triple("timer_run", 3, 5_000L + 47_000L), Triple("timer_end", 3, 5_000L + 3 * min),
             Triple("pomo_grace", 4, 1_000L), Triple("pomo_10m", 4, 5_000L + 10 * min), Triple("pomo_rest", 4, 5_000L + 27 * min),
             Triple("pomo_c3", 4, 5_000L + 75 * min), Triple("pomo_done", 4, 5_000L + 121 * min),
+            Triple("selfie_idle", Faces.SELFIE, 0L),
         )
         for ((name, i, after) in samples) {
             clock.offsetMs = 0

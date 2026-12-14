@@ -4,6 +4,8 @@
 //   - 表示の切り替え: 音量ボタン(画面が消えていても)、通知の「前へ/次へ」、アプリのボタン
 //     音量ボタンは MediaSession の「リモート音量」で受け取る(Chromecast の音量と同じ仕組み)。
 //     音楽を再生しているあいだは、音量ボタンはふつうに音楽の音量を変える
+//   - 自撮り: アプリの「撮影を始める」で背面カメラを開き、映像を 1 秒に約 15 枚送る。
+//     撮影中は音量ボタンがシャッターになる。「撮影を終える」か、表示を切り替えると元に戻る
 package elf.monitor
 
 import android.app.ForegroundServiceStartNotAllowedException
@@ -16,6 +18,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -49,6 +52,11 @@ class DisplayService : Service() {
         private const val ACTION_NEXT = "elf.monitor.NEXT"
         private const val ACTION_PREV = "elf.monitor.PREV"
         private const val ACTION_SELECT = "elf.monitor.SELECT"
+        private const val ACTION_SELFIE_START = "elf.monitor.SELFIE_START"
+        private const val ACTION_SELFIE_STOP = "elf.monitor.SELFIE_STOP"
+        private const val ACTION_SHUTTER = "elf.monitor.SHUTTER"
+        /** 撮影中に送る間隔(約 15 枚/秒) */
+        private const val SELFIE_FRAME_MS = 66L
         private const val EXTRA_INDEX = "index"
         private const val CHANNEL = "display"
         private const val NOTIFY_ID = 1
@@ -76,9 +84,17 @@ class DisplayService : Service() {
         fun next(ctx: Context) = send(ctx, ACTION_NEXT)
         fun prev(ctx: Context) = send(ctx, ACTION_PREV)
         fun select(ctx: Context, index: Int) = send(ctx, ACTION_SELECT, index)
+        /** 撮影を始める。カメラを使えるのはアプリが前面にあるときだけなので、操作画面のボタンから呼ぶ */
+        fun selfieStart(ctx: Context) = send(ctx, ACTION_SELFIE_START)
+        fun selfieStop(ctx: Context) = send(ctx, ACTION_SELFIE_STOP)
+        fun shutter(ctx: Context) = send(ctx, ACTION_SHUTTER)
 
         private fun send(ctx: Context, action: String, index: Int = 0) {
             if (!running) {
+                if (action == ACTION_SELFIE_START) {
+                    AppLog.setStatus("先に「映す」でモニタに映してください")
+                    return
+                }
                 // 動いていないときは、表示の選択だけ覚えておく
                 val n = Faces.names.size
                 when (action) {
@@ -103,6 +119,13 @@ class DisplayService : Service() {
     private val wake = LinkedBlockingQueue<Unit>()
     @Volatile private var faceIndex = 0
     private var lastSwitch = 0L
+
+    /** 撮影中のカメラ(メインスレッドでだけ触る) */
+    private var camera: SelfieCamera? = null
+    private var fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+    /** エンコーダの大きさ(カメラの映像をこの大きさにする)。準備ができるまで 0 */
+    @Volatile private var encW = 0
+    @Volatile private var encH = 0
 
     private val detachReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -134,10 +157,13 @@ class DisplayService : Service() {
                 switchFace(i - faceIndex, "指定", force = true)
                 return START_NOT_STICKY
             }
+            ACTION_SELFIE_START -> { if (worker != null) startSelfie(); return START_NOT_STICKY }
+            ACTION_SELFIE_STOP -> { stopSelfie("撮影を終えました"); return START_NOT_STICKY }
+            ACTION_SHUTTER -> { camera?.shutter(); return START_NOT_STICKY }
         }
         faceIndex = Settings.faceIndex(this).mod(Faces.names.size)
         if (session == null) session = createSession()
-        startForeground(NOTIFY_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        startForeground(NOTIFY_ID, notification(), fgsTypes)
         if (worker == null) {
             stopping = false
             running = true
@@ -157,6 +183,7 @@ class DisplayService : Service() {
         if (!force && now - lastSwitch < 250) return   // 長押しの連打を間引く
         lastSwitch = now
         faceIndex = (faceIndex + step).mod(Faces.names.size)
+        if (camera != null && faceIndex != Faces.SELFIE) stopSelfie("表示を切り替えたので、撮影を終えました")
         Settings.setFaceIndex(this, faceIndex)
         AppLog.add("表示を切り替え: ${Faces.names[faceIndex]}($by)")
         wake.offer(Unit)
@@ -170,6 +197,8 @@ class DisplayService : Service() {
             override fun onAdjustVolume(direction: Int) {
                 main.post {
                     when {
+                        // 撮影中はシャッター(＋でも−でも)
+                        camera != null -> if (direction != 0) camera?.shutter()
                         direction > 0 -> switchFace(+1, "音量+")
                         direction < 0 -> switchFace(-1, "音量-")
                     }
@@ -196,6 +225,56 @@ class DisplayService : Service() {
             .build())
     }
 
+    // ---------------------------------------------------------------- 自撮り
+    private fun startSelfie() {
+        if (camera != null) return
+        if (encW == 0) { AppLog.setStatus("まだ準備中です。少し待ってからもう一度押してください"); return }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            AppLog.setStatus("カメラの許可がありません")
+            return
+        }
+        // カメラを使う前面サービスにする(アプリが前面にあるときだけ許される)
+        try {
+            fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            startForeground(NOTIFY_ID, notification(), fgsTypes)
+        } catch (e: Exception) {
+            fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            AppLog.setStatus("カメラを使えません（スマホの画面を点けて、アプリから始めてください）: ${e.message}")
+            return
+        }
+        if (faceIndex != Faces.SELFIE) switchFace(Faces.SELFIE - faceIndex, "撮影", force = true)
+        val cam = SelfieCamera(this, encW, encH) { why -> main.post { stopSelfie(why) } }
+        try {
+            camera = cam
+            SelfieState.active = true
+            cam.open()
+            AppLog.setStatus("撮影中（音量ボタンでシャッター）")
+        } catch (e: Exception) {
+            stopSelfie("カメラを開けません: ${e.message}")
+            return
+        }
+        updateNotification()
+        wake.offer(Unit)
+    }
+
+    private fun stopSelfie(why: String) {
+        val cam = camera ?: return
+        camera = null
+        cam.close()
+        SelfieState.active = false
+        AppLog.setStatus(why)
+        if (fgsTypes != ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) {
+            fgsTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (running && !stopping) try { startForeground(NOTIFY_ID, notification(), fgsTypes) } catch (_: Exception) {}
+        }
+        updateNotification()
+        wake.offer(Unit)
+    }
+
+    private fun updateNotification() {
+        if (running && !stopping) getSystemService(NotificationManager::class.java).notify(NOTIFY_ID, notification())
+    }
+
     // ---------------------------------------------------------------- 送信
     private fun runLoop() {
         var elf: ElfSession? = null
@@ -205,7 +284,8 @@ class DisplayService : Service() {
             val um = getSystemService(USB_SERVICE) as UsbManager
             val dev = UsbLink.find(um) ?: throw ElfException("モニタが見つかりません")
 
-            encoder = FrameEncoder.create(fps = 1)
+            // 撮影中は 1 秒に約 15 枚送るので、その速さでも画質が落ちない設定にしておく(時計は 1 秒に 1 枚)
+            encoder = FrameEncoder.create(fps = 15, bitrate = 1_500_000)
             val w = encoder.width
             val h = encoder.height
             val faces = Faces.all(this, w, h, FaceClock(), ::buzz)
@@ -228,12 +308,18 @@ class DisplayService : Service() {
             elf.sendFrame(first.sample, 0, first.keyframe)
             AppLog.setStatus("映しています: ${Faces.names[faceIndex]}")
 
+            encW = w; encH = h
             var frames = 1L
             var bytes = first.bytes.toLong()
+            var lastAt = SystemClock.elapsedRealtime()
+            // 撮影中の速さを測る
+            var fastFrames = 0; var fastBytes = 0L; var fastMs = 0L; var fastSince = 0L
             wake.clear()
             while (!stopping) {
-                // 次の秒の切り替わりまで待つ(表示を切り替えたら、すぐ描く)
-                val waitMs = 1000 - System.currentTimeMillis() % 1000 + 5
+                // ふだんは次の秒の切り替わりまで待つ(表示を切り替えたら、すぐ描く)。撮影中は約 15 枚/秒
+                val fast = SelfieState.active
+                val waitMs = if (fast) maxOf(1L, lastAt + SELFIE_FRAME_MS - SystemClock.elapsedRealtime())
+                             else 1000 - System.currentTimeMillis() % 1000 + 5
                 wake.poll(waitMs, TimeUnit.MILLISECONDS)
                 if (stopping) break
                 if (!elf.isOpen) throw ElfException(elf.closedReason ?: "モニタとの通信が切れました")
@@ -243,13 +329,25 @@ class DisplayService : Service() {
                     faces[fi].onShow()
                     AppLog.setStatus("映しています: ${Faces.names[fi]}")
                 }
+                lastAt = SystemClock.elapsedRealtime()
                 faces[fi].draw(bmp, Calendar.getInstance())
-                latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                // 操作画面のプレビューは 1 秒に数回で足りる
+                if (!fast || frames % 5 == 0L) latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 val pts = SystemClock.elapsedRealtimeNanos() - t0
                 val f = encoder.encode(forMonitor(bmp, flipped), pts / 1000)
                 elf.sendFrame(f.sample, pts, f.keyframe)
                 frames++
                 bytes += f.bytes
+                if (fast) {
+                    if (fastFrames == 0) fastSince = lastAt
+                    fastFrames++; fastBytes += f.bytes; fastMs += SystemClock.elapsedRealtime() - lastAt
+                    if (fastFrames == 150) {
+                        val sec = (SystemClock.elapsedRealtime() - fastSince) / 1000.0
+                        AppLog.add("撮影中: %.1f 枚/秒、1 枚 平均 %d バイト、描画〜送信 平均 %d ms".format(
+                            fastFrames / sec, fastBytes / fastFrames, fastMs / fastFrames))
+                        fastFrames = 0; fastBytes = 0; fastMs = 0
+                    }
+                } else fastFrames = 0
                 if (frames % 600 == 0L) AppLog.add("送信 $frames 枚 / 平均 ${bytes / frames} バイト / need ${elf.needCount} 件")
             }
             AppLog.setStatus("止めました（モニタには最後の絵が残ります）")
@@ -258,6 +356,8 @@ class DisplayService : Service() {
         } catch (e: Exception) {
             AppLog.setStatus("エラー: ${e.message ?: e.javaClass.simpleName}")
         } finally {
+            encW = 0; encH = 0
+            main.post { stopSelfie("撮影を終えました") }
             try { elf?.close() } catch (_: Exception) {}
             try { encoder?.close() } catch (_: Exception) {}
             running = false
@@ -290,6 +390,9 @@ class DisplayService : Service() {
     override fun onDestroy() {
         stopping = true
         wake.offer(Unit)
+        camera?.close()
+        camera = null
+        SelfieState.active = false
         try { unregisterReceiver(detachReceiver) } catch (_: Exception) {}
         session?.release()
         session = null
@@ -313,7 +416,7 @@ class DisplayService : Service() {
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setContentTitle("モニタに表示中: ${Faces.names[faceIndex]}")
-            .setContentText("音量ボタンで表示を切り替えられます")
+            .setContentText(if (camera != null) "撮影中: 音量ボタンでシャッター" else "音量ボタンで表示を切り替えられます")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(action(android.R.drawable.ic_media_previous, "前へ", ACTION_PREV, 1))

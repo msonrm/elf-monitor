@@ -31,7 +31,8 @@ class FaceClock {
 /** 表示の一覧。音量ボタンや画面のボタンで、この順に切り替わる */
 object Faces {
     const val IMAGE = 2
-    val names = listOf("デジタル時計", "アナログ時計", "画像", "3分タイマー", "ポモドーロ")
+    const val SELFIE = 5
+    val names = listOf("デジタル時計", "アナログ時計", "画像", "3分タイマー", "ポモドーロ", "自撮り")
 
     /** buzz: スマホを振動させる(タイマーの終わりなど)。プレビューでは何もしない */
     fun all(ctx: Context, w: Int, h: Int, clock: FaceClock = FaceClock(),
@@ -41,6 +42,7 @@ object Faces {
         ImageFace(ctx, w, h),
         CountdownFace(w, h, clock, buzz, minutes = 3),
         PomodoroFace(w, h, clock, buzz),
+        SelfieFace(ctx, w, h),
     ).also { list -> check(list.map { it.name } == names) }
 }
 
