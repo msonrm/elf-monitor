@@ -38,6 +38,8 @@ class MainActivity : Activity() {
         private const val ACTION_USB_PERMISSION = "elf.monitor.USB_PERMISSION"
         private const val PICK_IMAGE = 10
         private const val REQ_CAMERA = 11
+        /** 自撮りの案内の通知から開いたとき: 開いたらすぐ撮影を始める */
+        const val EXTRA_SELFIE_START = "elf.selfieStart"
     }
 
     private lateinit var statusView: TextView
@@ -56,6 +58,8 @@ class MainActivity : Activity() {
     private lateinit var stopButton: Button
     private val um by lazy { getSystemService(USB_SERVICE) as UsbManager }
     private var receiverRegistered = false
+    /** 前面に出たら撮影を始める(カメラはアプリが前面にあるときにしか使い始められない) */
+    private var pendingSelfieStart = false
 
     // プレビュー(パネルの角丸も付ける)。映しているときはモニタに送っている絵そのもの、
     // 止めているときはここで描く(長押しでタイマーを 5 分進められる。モニタには影響しない)
@@ -108,6 +112,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.hasExtra("elf.render") == true) { renderSamples(); finish(); return }
+        if (savedInstanceState == null) takeSelfieRequest(intent)
         val dp = resources.displayMetrics.density
         val pad = (16 * dp).toInt()
 
@@ -226,6 +231,13 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasExtra("elf.render")) renderSamples()
+        takeSelfieRequest(intent)
+    }
+
+    private fun takeSelfieRequest(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_SELFIE_START, false) != true) return
+        intent.removeExtra(EXTRA_SELFIE_START)
+        pendingSelfieStart = true
     }
 
     override fun onResume() {
@@ -233,6 +245,11 @@ class MainActivity : Activity() {
         AppLog.listener = { refresh() }
         refresh()
         ui.post(tick)
+        if (pendingSelfieStart) {
+            pendingSelfieStart = false
+            AppLog.add("通知から開きました: 撮影を始めます")
+            if (!SelfieState.active) onSelfieStartClicked()
+        }
     }
 
     override fun onPause() {

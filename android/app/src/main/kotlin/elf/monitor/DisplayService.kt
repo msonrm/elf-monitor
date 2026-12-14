@@ -6,7 +6,9 @@
 //     音楽を再生しているあいだは、音量ボタンはふつうに音楽の音量を変える
 //   - 自撮り: アプリの「撮影を始める」で背面カメラを開き、映像を 1 秒に約 15 枚送る。
 //     撮影中は音量ボタンがシャッターになる。「撮影を終える」か、表示を切り替えると元に戻る。
-//     スマホの画面が消えたら撮影を終える(画面を消したまま撮れないように)
+//     スマホの画面が消えたら撮影を終える(画面を消したまま撮れないように)。
+//     音量ボタンなどで「自撮り」に切り替えたときは、通知でアプリに誘導する
+//     (裏からアプリの画面は開けないが、通知をタップしてもらえば開ける。開くと撮影が始まる)
 package elf.monitor
 
 import android.app.ForegroundServiceStartNotAllowedException
@@ -61,6 +63,8 @@ class DisplayService : Service() {
         private const val EXTRA_INDEX = "index"
         private const val CHANNEL = "display"
         private const val NOTIFY_ID = 1
+        private const val CHANNEL_SELFIE = "selfie"
+        private const val SELFIE_NOTIFY_ID = 2
 
         @Volatile var running = false
             private set
@@ -167,6 +171,7 @@ class DisplayService : Service() {
             ACTION_SHUTTER -> { takePhoto(); return START_NOT_STICKY }
         }
         faceIndex = Settings.faceIndex(this).mod(Faces.names.size)
+        if (worker == null && faceIndex == Faces.SELFIE) postSelfiePrompt()
         if (session == null) session = createSession()
         startForeground(NOTIFY_ID, notification(), fgsTypes)
         if (worker == null) {
@@ -189,6 +194,7 @@ class DisplayService : Service() {
         lastSwitch = now
         faceIndex = (faceIndex + step).mod(Faces.names.size)
         if (camera != null && faceIndex != Faces.SELFIE) stopSelfie("表示を切り替えたので、撮影を終えました")
+        if (faceIndex == Faces.SELFIE && camera == null) postSelfiePrompt() else cancelSelfiePrompt()
         Settings.setFaceIndex(this, faceIndex)
         AppLog.add("表示を切り替え: ${Faces.names[faceIndex]}($by)")
         wake.offer(Unit)
@@ -248,6 +254,7 @@ class DisplayService : Service() {
             return
         }
         if (faceIndex != Faces.SELFIE) switchFace(Faces.SELFIE - faceIndex, "撮影", force = true)
+        cancelSelfiePrompt()
         val cam = SelfieCamera(this, encW, encH) { why -> main.post { stopSelfie(why) } }
         try {
             camera = cam
@@ -292,6 +299,30 @@ class DisplayService : Service() {
         updateNotification()
         wake.offer(Unit)
     }
+
+    /** 「自撮り」に切り替えたときの案内。タップするとアプリが開き、撮影が始まる(1 分で消える) */
+    private fun postSelfiePrompt() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_SELFIE, "自撮りの案内", NotificationManager.IMPORTANCE_HIGH)
+            .apply { description = "表示を「自撮り」に切り替えたときに、撮影を始めるための通知を出します" })
+        val open = PendingIntent.getActivity(this, 10,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SELFIE_START, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(this, CHANNEL_SELFIE)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("自撮り")
+            .setContentText("タップすると、アプリを開いて撮影を始めます")
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_camera),
+                                                   "撮影を始める", open).build())
+            .setAutoCancel(true)
+            .setTimeoutAfter(60_000)
+            .build()
+        nm.notify(SELFIE_NOTIFY_ID, n)
+    }
+
+    private fun cancelSelfiePrompt() = getSystemService(NotificationManager::class.java).cancel(SELFIE_NOTIFY_ID)
 
     private fun updateNotification() {
         if (running && !stopping) getSystemService(NotificationManager::class.java).notify(NOTIFY_ID, notification())
@@ -415,6 +446,7 @@ class DisplayService : Service() {
         camera?.close()
         camera = null
         SelfieState.active = false
+        cancelSelfiePrompt()
         try { unregisterReceiver(detachReceiver) } catch (_: Exception) {}
         session?.release()
         session = null
