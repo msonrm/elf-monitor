@@ -5,7 +5,8 @@
 //     音量ボタンは MediaSession の「リモート音量」で受け取る(Chromecast の音量と同じ仕組み)。
 //     音楽を再生しているあいだは、音量ボタンはふつうに音楽の音量を変える
 //   - 自撮り: アプリの「撮影を始める」で背面カメラを開き、映像を 1 秒に約 15 枚送る。
-//     撮影中は音量ボタンがシャッターになる。「撮影を終える」か、表示を切り替えると元に戻る
+//     撮影中は音量ボタンがシャッターになる。「撮影を終える」か、表示を切り替えると元に戻る。
+//     スマホの画面が消えたら撮影を終える(画面を消したまま撮れないように)
 package elf.monitor
 
 import android.app.ForegroundServiceStartNotAllowedException
@@ -129,6 +130,10 @@ class DisplayService : Service() {
 
     private val detachReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                stopSelfie("スマホの画面が消えたので、撮影を終えました")
+                return
+            }
             val dev: UsbDevice? = if (Build.VERSION.SDK_INT >= 33)
                 intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
@@ -159,7 +164,7 @@ class DisplayService : Service() {
             }
             ACTION_SELFIE_START -> { if (worker != null) startSelfie(); return START_NOT_STICKY }
             ACTION_SELFIE_STOP -> { stopSelfie("撮影を終えました"); return START_NOT_STICKY }
-            ACTION_SHUTTER -> { camera?.shutter(); return START_NOT_STICKY }
+            ACTION_SHUTTER -> { takePhoto(); return START_NOT_STICKY }
         }
         faceIndex = Settings.faceIndex(this).mod(Faces.names.size)
         if (session == null) session = createSession()
@@ -167,7 +172,7 @@ class DisplayService : Service() {
         if (worker == null) {
             stopping = false
             running = true
-            val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED).apply { addAction(Intent.ACTION_SCREEN_OFF) }
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(detachReceiver, filter, RECEIVER_NOT_EXPORTED)
             else registerReceiver(detachReceiver, filter)
             wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -198,7 +203,7 @@ class DisplayService : Service() {
                 main.post {
                     when {
                         // 撮影中はシャッター(＋でも−でも)
-                        camera != null -> if (direction != 0) camera?.shutter()
+                        camera != null -> if (direction != 0) takePhoto()
                         direction > 0 -> switchFace(+1, "音量+")
                         direction < 0 -> switchFace(-1, "音量-")
                     }
@@ -257,9 +262,26 @@ class DisplayService : Service() {
         wake.offer(Unit)
     }
 
+    private val timerShot = Runnable {
+        SelfieState.timerEndAt = 0
+        camera?.shutter()
+    }
+
+    /** シャッター。セルフタイマーがオンなら 3 秒数えてから撮る(数えている途中に押しても何もしない) */
+    private fun takePhoto() {
+        val cam = camera ?: return
+        if (!Settings.selfTimer(this)) { cam.shutter(); return }
+        if (SelfieState.timerEndAt != 0L) return
+        SelfieState.timerEndAt = SystemClock.elapsedRealtime() + 3000
+        main.postDelayed(timerShot, 3000)
+        AppLog.add("セルフタイマー: 3 秒後に撮ります")
+    }
+
     private fun stopSelfie(why: String) {
         val cam = camera ?: return
         camera = null
+        main.removeCallbacks(timerShot)
+        SelfieState.timerEndAt = 0
         cam.close()
         SelfieState.active = false
         AppLog.setStatus(why)

@@ -14,6 +14,10 @@ object Settings {
     fun mirror(ctx: Context): Boolean = prefs(ctx).getBoolean("mirror", false)
     fun setMirror(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("mirror", on).apply()
 
+    /** 自撮りのセルフタイマー(シャッターを押してから 3 秒後に撮る) */
+    fun selfTimer(ctx: Context): Boolean = prefs(ctx).getBoolean("selfTimer", false)
+    fun setSelfTimer(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("selfTimer", on).apply()
+
     fun autoStart(ctx: Context): Boolean = prefs(ctx).getBoolean("autoStart", true)
     fun setAutoStart(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("autoStart", on).apply()
 }

@@ -3,6 +3,9 @@
 //   - モニタはスマホの背面(カメラの横)に付けるので、背面カメラで自撮りしながら写り具合を見られる
 //   - カメラは、アプリが前面にあるときに「撮影を始める」で使い始める(Android の決まり)。
 //     スマホの画面が消えているときは使い始められない
+//   - スマホの画面が消えたら、撮影を終える(Android 上は続けられるが、画面を消したまま
+//     こっそり撮れてしまうので、わざと止める)
+//   - セルフタイマー(設定でオン): シャッターを押すと、映像に 3・2・1 を重ねて 3 秒後に撮る
 //   - プレビューは 320x240 くらいの小さい YUV を受け取り、回転・切り抜きしながら直接 ARGB にする
 //   - 写真は最大の大きさの JPEG で撮り、「Pictures/Elf Monitor」に保存する
 package elf.monitor
@@ -49,6 +52,8 @@ object SelfieState {
     /** シャッターを切った時刻・保存できた時刻(elapsedRealtime)。モニタに知らせを出す */
     @Volatile var shutterAt = 0L
     @Volatile var savedAt = 0L
+    /** セルフタイマーで撮る時刻(elapsedRealtime)。数えていなければ 0 */
+    @Volatile var timerEndAt = 0L
 
     private val lock = Any()
     private var frame: IntArray? = null
@@ -316,12 +321,33 @@ class SelfieFace(ctx: Context, private val w: Int, private val h: Int) : Face {
     }
     private val flashPaint = Paint().apply { color = Color.argb(200, 255, 255, 255) }
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 0, 0, 0) }
+    private val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        textSize = w * 0.6f
+    }
+    private val countEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 0, 0, 0)
+        typeface = countPaint.typeface
+        textSize = countPaint.textSize
+        style = Paint.Style.STROKE
+        strokeWidth = w * 0.035f
+        strokeJoin = Paint.Join.ROUND
+    }
 
     override fun draw(bmp: Bitmap, now: Calendar) {
         val c = Canvas(bmp)
         val cx = w / 2f
         if (SelfieState.active && SelfieState.copyTo(bmp)) {
             val t = SystemClock.elapsedRealtime()
+            // セルフタイマー: 残りの秒数を大きく重ねる(縁取りして、明るい背景でも読めるように)
+            val end = SelfieState.timerEndAt
+            if (end > t) {
+                val n = ((end - t + 999) / 1000).toString()
+                val y = h * 0.5f + countPaint.textSize * 0.36f
+                c.drawTextCentered(n, cx, y, countEdge)
+                c.drawTextCentered(n, cx, y, countPaint)
+            }
             if (t - SelfieState.shutterAt < 150) c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), flashPaint)
             if (t - SelfieState.savedAt < 1500) {
                 val bw = w * 0.56f; val bh = h * 0.1f; val top = h * 0.8f

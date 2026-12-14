@@ -155,10 +155,19 @@ class MainActivity : Activity() {
         selfieRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(row(selfieStartButton, selfieStopButton, shutterButton))
+            addView(CheckBox(this@MainActivity).apply {
+                text = "セルフタイマー（3 秒後に撮る）"
+                isChecked = Settings.selfTimer(this@MainActivity)
+                setOnCheckedChangeListener { _, on ->
+                    Settings.setSelfTimer(this@MainActivity, on)
+                    AppLog.add("セルフタイマー: ${if (on) "オン" else "オフ"}")
+                }
+            })
             addView(TextView(this@MainActivity).apply {
                 textSize = 13f
                 text = "背面カメラの映像をモニタに映します。撮影中は、音量ボタンがシャッターになります" +
-                       "（表示の切り替えは ◀▶ で。切り替えると撮影は終わります）。写真は「Pictures/Elf Monitor」に保存されます。"
+                       "（表示の切り替えは ◀▶ で。切り替えると撮影は終わります）。スマホの画面が消えると、撮影は終わります。" +
+                       "写真は「Pictures/Elf Monitor」に保存されます。"
             })
         }
         root.addView(selfieRow)
@@ -257,7 +266,7 @@ class MainActivity : Activity() {
         selfieStartButton.isEnabled = DisplayService.running && !shooting
         selfieStopButton.isEnabled = shooting
         shutterButton.isEnabled = shooting
-        // 撮影中は、スマホの画面が消えないようにする(消えるとカメラが止まることがある)
+        // 撮影中は、スマホの画面が時間で消えないようにする(消えると撮影が終わるため)
         if (shooting) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         startButton.isEnabled = !DisplayService.running
@@ -341,6 +350,22 @@ class MainActivity : Activity() {
             clock.offsetMs = 0
             faces[i].onShow()
             out(name, faces[i], after)
+        }
+        // 自撮りのセルフタイマー中(カメラの代わりに模様を使う。撮影中は書き出さない)
+        if (!SelfieState.active) {
+            val fake = IntArray(240 * 296) { k ->
+                val x = k % 240; val y = k / 240
+                android.graphics.Color.rgb(90 + x / 3, 120 + y / 6, 170 - x / 4)
+            }
+            SelfieState.publish(fake, 240, 296)
+            SelfieState.active = true
+            for ((name, leftMs) in listOf("selfie_timer3" to 2_500L, "selfie_timer1" to 400L)) {
+                SelfieState.timerEndAt = android.os.SystemClock.elapsedRealtime() + leftMs
+                out(name, faces[Faces.SELFIE], 0)
+            }
+            SelfieState.timerEndAt = 0
+            SelfieState.active = false
+            SelfieState.clear()
         }
         AppLog.add("確認用の絵を書き出しました: ${dir.path}")
     }
