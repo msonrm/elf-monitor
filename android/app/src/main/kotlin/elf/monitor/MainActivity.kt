@@ -406,8 +406,12 @@ class MainActivity : Activity() {
         // サイコロ: 決まった種で投げ、転がっている途中と止まったあと。スマホを立てたとき(重力が画面の下向き)
         fun save(name: String) =
             java.io.File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        for ((name, g) in listOf("dice" to floatArrayOf(0f, 0f, -Motion.G), "dice_upright" to floatArrayOf(0f, Motion.G, 0f))) {
-            val dice = DiceFace(240, 296, clock, { g }, seed = 7)
+        // dice_tilted: 寄りかかって斜めに止まる投げ方(手元の物理で探した。振り直しを促す表示)
+        for ((name, g, seed) in listOf(
+            Triple("dice", floatArrayOf(0f, 0f, -Motion.G), 7L),
+            Triple("dice_upright", floatArrayOf(0f, Motion.G, 0f), 7L),
+            Triple("dice_tilted", floatArrayOf(0f, 0f, -Motion.G), 64L))) {
+            val dice = DiceFace(240, 296, clock, { g }, seed = seed)
             dice.onShow()
             dice.simulate(0.12f)
             if (name == "dice") { dice.render(bmp, false); save("dice_rolling") }
