@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import java.util.Calendar
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -77,6 +78,10 @@ class BreakoutFace(
 
     private var lastMs = 0L
     private var target: Float? = null
+    /** ならした重力(面内)。手のふるえでパドルが震えないように */
+    private var gx = 0f
+    private var gy = 0f
+    private var smoothed = false
 
     override fun onShow() { lastMs = 0L }
 
@@ -87,9 +92,13 @@ class BreakoutFace(
             game.step(dt, null, auto = true)
             return
         }
-        // 画面の面内の重力の向き = 「下」。傾きが小さすぎるときは、向きが定まらないので動かさない
-        val inPlane = sqrt(g[0] * g[0] + g[1] * g[1])
-        if (inPlane > 1.0f) target = atan2(g[1], g[0])
+        // 画面の面内の重力の向き = 「下」。値をならしてから向きにする。
+        // 傾きが小さすぎるときは、向きが定まらないので動かさない
+        val a = if (smoothed) 1f - exp(-dt / 0.1f) else 1f
+        smoothed = true
+        gx += (g[0] - gx) * a; gy += (g[1] - gy) * a
+        val inPlane = sqrt(gx * gx + gy * gy)
+        if (inPlane > 1.0f) target = atan2(gy, gx)
         game.step(dt, target)
     }
 

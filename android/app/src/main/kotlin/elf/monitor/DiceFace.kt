@@ -41,8 +41,9 @@ class DiceFace(
     private val cy = h / 2f
     /** カメラの高さ(床から)。大きいほど遠近が弱い */
     private val camZ = size * 14f
-    /** ふたの高さが等倍になるように縮める。壁ぎわでも、積み重なっても、画面からはみ出さない */
-    private val fit = (camZ - phys.depth) / camZ
+    /** 一辺の 2 倍の高さが等倍になるように縮める(壁ぎわや積み重なっても、ほぼはみ出さない。
+     *  ふたの近くまで跳ねたときだけ、少しはみ出す) */
+    private val fit = (camZ - size * 2f) / camZ
 
     // 目の色(赤・黄・青・黒)
     private val pipColors = intArrayOf(
@@ -86,8 +87,11 @@ class DiceFace(
         stillSince = 0L
     }
 
-    /** 振ると、その揺れを何倍かにして伝える(実物の箱より小さく、手で振ってもあまり動かないため) */
-    private val shakeGain = 2.5f
+    /**
+     * 振ると、その揺れを何倍かにして伝える(実物の箱より小さく、手で振ってもあまり動かないため)。
+     * 3.5 倍: 平らに持って 0.5G ほど上下に振れば浮いて回り、持ち歩く程度の揺れ(0.3G)では転がらない
+     */
+    private val shakeGain = 3.5f
 
     /** 見かけの重力を読み、物理を dt 秒進める */
     fun advance(dt: Float) {

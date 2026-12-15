@@ -33,7 +33,7 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
     /** パドルの半分の角度 */
     val paddleHalf = 0.30f
     val ballR = 4.5f
-    val coreR = 10f
+    val coreR = 7f
 
     var paddleAngle = (PI / 2).toFloat()
         private set
@@ -62,6 +62,17 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
 
     companion object {
         const val RINGS = 3
+        /** ブロックの輪: 内側の半径、輪ごとの間隔、厚み、いちばん内側の輪の個数と、外へ増える個数 */
+        private const val RING_R0 = 13f
+        private const val RING_STEP = 11f
+        private const val RING_THICK = 9f
+        private const val RING_N0 = 6
+        private const val RING_DN = 3
+        /** ブロックのいちばん外の半径 */
+        const val BRICKS_OUTER = RING_R0 + (RINGS - 1) * RING_STEP + RING_THICK
+        /** パドルを止めておく・動かし始めるしきい値(ラジアン)。傾きの細かい揺れでパドルが震えないように */
+        private const val DEAD_START = 0.07f
+        private const val DEAD_STOP = 0.015f
         private const val READY_TIME = 1.5f
         private const val MISS_TIME = 1.0f
         private const val CLEAR_TIME = 2.0f
@@ -83,9 +94,9 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
     private fun resetBricks() {
         bricks.clear()
         for (ring in 0 until RINGS) {
-            val r0 = 20f + ring * 15f
-            val r1 = r0 + 12f
-            val n = 6 + ring * 4
+            val r0 = RING_R0 + ring * RING_STEP
+            val r1 = r0 + RING_THICK
+            val n = RING_N0 + ring * RING_DN
             val gap = 2f / ((r0 + r1) / 2)
             val step = TWO_PI / n
             for (i in 0 until n) bricks += Brick(ring, r0, r1, i * step + (if (ring % 2 == 1) step / 2 else 0f), step / 2 - gap / 2)
@@ -94,7 +105,7 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
         freshLevel = true
     }
 
-    private val speed: Float get() = min(140f + 15f * (level - 1) + speedUp, 260f)
+    private val speed: Float get() = min(125f + 12f * (level - 1) + speedUp, 240f)
     private var speedUp = 0f
 
     private fun toReady() {
@@ -132,9 +143,15 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
         }
     }
 
+    private var paddleMoving = false
+
     private fun movePaddle(dt: Float, target: Float?) {
         if (target == null) return
         val diff = wrap(target - paddleAngle)
+        // 止まっているときは少し大きくずれるまで動かさず、動き出したら目標の近くまで追う
+        if (paddleMoving) { if (abs(diff) < DEAD_STOP) paddleMoving = false }
+        else if (abs(diff) > DEAD_START) paddleMoving = true
+        if (!paddleMoving) return
         // なめらかに追う(傾きの細かい揺れを抑える)。速すぎる回りこみは抑える
         val follow = diff * min(1f, dt / 0.06f)
         val maxStep = 9f * dt
@@ -152,8 +169,10 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
         val disc = b * b - vv * c
         if (vv < 1e-3f || disc < 0) return atan2(dy, dx)
         val t = (-b + sqrt(disc)) / vv
-        return atan2(dy + vy * t, dx + vx * t) + 0.12f   // 少し端で受けて、角度をつける
+        return atan2(dy + vy * t, dx + vx * t) + autoOffset   // 受ける位置を毎回少し変える
     }
+
+    private var autoOffset = 0.1f
 
     private fun launch() {
         state = State.PLAY; stateT = 0f
@@ -187,7 +206,7 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
         }
 
         // ブロック(1 刻みで 1 つまで)
-        if (d < (20f + RINGS * 15f) + ballR) {
+        if (d < BRICKS_OUTER + ballR) {
             val ang = atan2(dy, dx)
             for (b in bricks) {
                 if (!b.alive) continue
@@ -220,8 +239,11 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
             val diff = wrap(ang - paddleAngle)
             if (abs(diff) <= paddleHalf + ballR / paddleR) {
                 // 端で受けるほど、斜めに返す
-                val out = ang + PI.toFloat() - (diff / paddleHalf).coerceIn(-1f, 1f) * 0.9f
+                // 少しだけ揺らす(同じ所で受け続けても、同じ道筋をくり返さないように)
+                val out = ang + PI.toFloat() - (diff / paddleHalf).coerceIn(-1f, 1f) * 0.9f +
+                          (rnd.nextFloat() - 0.5f) * 0.16f
                 speedUp += 3f
+                autoOffset = (rnd.nextFloat() - 0.5f) * 0.4f
                 vx = cos(out) * speed; vy = sin(out) * speed
                 return
             }

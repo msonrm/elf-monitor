@@ -22,7 +22,8 @@ class DicePhysics(
     seed: Long,
 ) {
     val half = size / 2
-    val depth = size * 1.6f
+    /** 箱の深さ。サイコロが空中で回れるよう、一辺の 2 倍以上にする(立方体が回るには約 1.4 倍が要る) */
+    var depth = size * 2.6f
     private val margin = 2f
     private val x0 = margin; private val x1 = w - margin
     private val y0 = margin; private val y1 = h - margin
@@ -377,7 +378,7 @@ class DicePhysics(
         val target = if (e > 0f && vn < -BOUNCE_MIN && pen > -1f) -e * vn else -gapVel
         val jn = (target - vn) / kn
         applyImpulse(a, ra, nx * jn, ny * jn, nz * jn)
-        if (target > 0f && vn < -KICK_MIN) kick(a, -vn)
+        if (target > 0f && vn < -KICK_MIN) kick(a, -vn, nz)
         if (b != null) {
             if (!bStatic) applyImpulse(b, rb, -nx * jn, -ny * jn, -nz * jn)
             else if (b.asleep && jn > WAKE_J) { b.asleep = false; b.still = 0f }
@@ -398,10 +399,14 @@ class DicePhysics(
      * 強くぶつかったときに、少しランダムに回して跳ねさせる。本物のサイコロは角が丸く面もわずかに不ぞろいなので、
      * 平らな面どうしでぶつかっても転がる。これがないと、振っても滑るだけで目が変わらない
      */
-    private fun kick(d: Die, speed: Float) {
+    var kickSpin = 0.04f
+    var kickHop = 0.25f
+
+    private fun kick(d: Die, speed: Float, nz: Float) {
         val k = min(speed, 3000f)
-        for (m in 0..2) d.om[m] += (rnd.nextFloat() - 0.5f) * k * 0.02f
-        d.v[2] += rnd.nextFloat() * k * 0.15f
+        for (m in 0..2) d.om[m] += (rnd.nextFloat() - 0.5f) * k * kickSpin
+        // 跳ねる向き: ふたに当たったら下へ、ほか(床・壁)は上へ
+        d.v[2] += rnd.nextFloat() * k * kickHop * (if (nz < -0.5f) -1f else 1f)
     }
 
     private fun pointVel(d: Die, r: FloatArray, out: FloatArray) {
