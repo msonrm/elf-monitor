@@ -134,6 +134,9 @@ class DiceFace(
 
     fun render(bmp: Bitmap, showTotal: Boolean) = renderWith(bmp, if (showTotal) reading() else null)
 
+    /** 確認用: 黄のサイコロが斜めに止まったことにして描く(振り直しの表示) */
+    fun renderRetry(bmp: Bitmap) = renderWith(bmp, reading().mapIndexed { i, v -> if (i == 1) "?" else v })
+
     private fun renderWith(bmp: Bitmap, label: List<String>?) {
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
