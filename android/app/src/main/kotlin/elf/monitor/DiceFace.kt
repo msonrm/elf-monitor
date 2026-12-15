@@ -1,6 +1,6 @@
 // DiceFace.kt
 // 表示「サイコロ」: 4 つのサイコロが、スマホの傾きと揺れで箱の中を転がる(物理は DicePhysics)。
-// サイコロは白、目の色はサイコロごとに赤・黄・青・黒。振ると転がり、止まると合計を出す。
+// サイコロは白、目の色はサイコロごとに赤・黄・青・黒。振ると転がり、止まるとそれぞれの目と合計を出す。
 // 少し上から見下ろす遠近(近いものほど大きい)で描き、面の向きで明るさを変えて立体に見せる。
 package elf.monitor
 
@@ -148,23 +148,47 @@ class DiceFace(
         val order = phys.dice.indices.sortedBy { phys.dice[it].p[2] }
         for (i in order) drawDie(c, phys.dice[i], pipColors[i % pipColors.size])
 
-        if (showTotal) {
-            val total = phys.dice.sumOf { phys.topValue(it) }
-            val text = "合計 $total"
-            val tw = totalPaint.measureText(text)
-            val th = totalPaint.textSize
-            // 上か下の、サイコロが少ないほうに出す
-            val bh = th * 1.45f
-            fun crowd(top: Float) = phys.dice.count { d ->
-                val y = sy(d.p[1], d.p[2]); y > top - size * 0.7f && y < top + bh + size * 0.7f
-            }
-            val upper = h * 0.035f
-            val lower = h * 0.965f - bh
-            val top = if (crowd(upper) <= crowd(lower)) upper else lower
-            val box = RectF(cx - tw / 2 - th * 0.5f, top, cx + tw / 2 + th * 0.5f, top + bh)
-            c.drawRoundRect(box, box.height() / 2, box.height() / 2, totalBox)
-            c.drawTextCentered(text, cx, box.centerY() + th * 0.36f, totalPaint)
+        if (showTotal) drawTotal(c)
+    }
+
+    /** 「2 + 3 + 1 + 6 = 12」。目は赤・黄・青・黒の順に、サイコロと同じ白地の札に、その色で書く */
+    private fun drawTotal(c: Canvas) {
+        val values = phys.dice.map { phys.topValue(it) }
+        val text = values.joinToString(" + ") + " = " + values.sum()
+        // 札の分を見込んで、画面の幅に収まる大きさにする
+        totalPaint.textSize = w * 0.075f
+        val pad = totalPaint.textSize * 0.25f
+        fun width() = totalPaint.measureText(text) + values.size * pad * 2 + totalPaint.textSize
+        if (width() > w * 0.96f) totalPaint.textSize *= w * 0.96f / width()
+        val th = totalPaint.textSize
+        val tw = width() - th
+        // 上か下の、サイコロが少ないほうに出す
+        val bh = th * 1.6f
+        fun crowd(top: Float) = phys.dice.count { d ->
+            val y = sy(d.p[1], d.p[2]); y > top - size * 0.7f && y < top + bh + size * 0.7f
         }
+        val upper = h * 0.035f
+        val lower = h * 0.965f - bh
+        val top = if (crowd(upper) <= crowd(lower)) upper else lower
+        val box = RectF(cx - tw / 2 - th * 0.5f, top, cx + tw / 2 + th * 0.5f, top + bh)
+        c.drawRoundRect(box, bh / 2, bh / 2, totalBox)
+        val base = box.centerY() + th * 0.36f
+        var x = box.left + th * 0.5f
+        fun put(s: String) {
+            totalPaint.color = Color.WHITE
+            c.drawText(s, x, base, totalPaint); x += totalPaint.measureText(s)
+        }
+        values.forEachIndexed { i, v ->
+            if (i > 0) put(" + ")
+            val dw = totalPaint.measureText("$v") + pad * 2
+            val tile = RectF(x, box.centerY() - th * 0.62f, x + dw, box.centerY() + th * 0.62f)
+            totalPaint.color = Color.rgb(246, 246, 242)
+            c.drawRoundRect(tile, th * 0.2f, th * 0.2f, totalPaint)
+            totalPaint.color = pipColors[i % pipColors.size]
+            c.drawText("$v", x + pad, base, totalPaint)
+            x += dw
+        }
+        put(" = ${values.sum()}")
     }
 
     // ---------------------------------------------------------------- 投影

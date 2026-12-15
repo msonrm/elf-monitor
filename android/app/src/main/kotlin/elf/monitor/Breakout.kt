@@ -105,7 +105,7 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
         freshLevel = true
     }
 
-    private val speed: Float get() = min(125f + 12f * (level - 1) + speedUp, 240f)
+    private val speed: Float get() = min(105f + 10f * (level - 1) + speedUp, 210f)
     private var speedUp = 0f
 
     private fun toReady() {
