@@ -24,6 +24,11 @@ class DicePhysics(
     val half = size / 2
     /** 箱の深さ。サイコロが空中で回れるよう、一辺の 2 倍以上にする(立方体が回るには約 1.4 倍が要る) */
     var depth = size * 2.6f
+    /** 摩擦係数。小さいと、少し傾けただけで滑る */
+    var friction = 0.6f
+    /** 壁(ガラス)とサイコロどうしの摩擦。小さくして、寄りかかったまま止まりにくくする */
+    var wallFriction = 0.15f
+    var pairFriction = 0.2f
     private val margin = 2f
     private val x0 = margin; private val x1 = w - margin
     private val y0 = margin; private val y1 = h - margin
@@ -57,7 +62,6 @@ class DicePhysics(
         const val SUBSTEP = 1f / 500
         private const val ITER = 10
         private const val RESTITUTION = 0.35f
-        private const val FRICTION = 0.45f
         /** これより遅くぶつかったときは跳ねない(px/s) */
         private const val BOUNCE_MIN = 120f
         /** これより速くぶつかったら、ランダムに回す(px/s) */
@@ -159,14 +163,15 @@ class DicePhysics(
             val ang = 1f - 0.8f * dt
             for (k in 0..2) { d.v[k] *= lin; d.om[k] *= ang }
         }
-        // 速さの補正(当たりの撃力)
+        // 速さの補正(当たりの撃力)。箱との当たりは、この刻みのあいだ撃力をためて解く
+        accN.fill(0f); accT.fill(0f)
         for (iter in 0 until ITER) {
             val bounce = iter == 0
-            for (d in dice) {
+            for ((di, d) in dice.withIndex()) {
                 if (d.asleep) continue
-                for (c in d.corners) {
+                for ((ci, c) in d.corners.withIndex()) {
                     val n = boundary(c)
-                    for (k in 0 until n) hit(d, null, c, bnN, k * 3, bnPen[k], if (bounce) RESTITUTION else 0f)
+                    for (k in 0 until n) hitBox(d, (di * 8 + ci) * 4 + k, c, k, bnPen[k], bounce)
                 }
             }
             for (i in dice.indices) for (j in i + 1 until dice.size) {
@@ -354,8 +359,52 @@ class DicePhysics(
     private val tmp = FloatArray(3)
     private val tan = FloatArray(3)
 
+    // 箱との当たりごとに、この刻みでかけた撃力(法線、接線 3 成分)と、目標の離れる速さ
+    private val accN = FloatArray(dice.size * 8 * 4)
+    private val accT = FloatArray(dice.size * 8 * 4 * 3)
+    private val goal = FloatArray(dice.size * 8 * 4)
+
     /**
-     * 点 c で a と b(null なら動かない箱)がぶつかる。法線 n(b から a へ)は ns[off..off+2]、めり込みは pen
+     * サイコロ d の角 c が箱に当たる(法線は bnN の k 番目)。撃力を刻みのあいだためて、合計が負にならないように解く。
+     * 摩擦も合計を μ × 法線の撃力までに抑える。こうすると、床に置いたサイコロが少し傾けただけで滑ることがない
+     * (1 回ごとに打ち切ると、止まっているサイコロには摩擦がほとんどかからない)
+     */
+    private fun hitBox(d: Die, idx: Int, c: FloatArray, k: Int, pen: Float, first: Boolean) {
+        val nx = bnN[k * 3]; val ny = bnN[k * 3 + 1]; val nz = bnN[k * 3 + 2]
+        for (m in 0..2) ra[m] = c[m] - d.p[m]
+        pointVel(d, ra, vrel)
+        val vn = vrel[0] * nx + vrel[1] * ny + vrel[2] * nz
+        if (first) {
+            // 速くぶつかったら跳ね返す。そうでなければ、すき間を 1 刻みで詰める速さまでは近づいてよい
+            goal[idx] = if (vn < -BOUNCE_MIN && pen > -1f) -RESTITUTION * vn
+                        else if (pen < 0f) pen / dt else 0f
+        }
+        val kn = 1f + crossSq(ra, nx, ny, nz) * invI
+        val old = accN[idx]
+        accN[idx] = maxOf(old + (goal[idx] - vn) / kn, 0f)
+        val jn = accN[idx] - old
+        if (jn != 0f) applyImpulse(d, ra, nx * jn, ny * jn, nz * jn)
+        if (first && goal[idx] > 0f && vn < -KICK_MIN) kick(d, -vn, nz)
+        if (accN[idx] == 0f && accT[idx * 3] == 0f && accT[idx * 3 + 1] == 0f && accT[idx * 3 + 2] == 0f) return
+        // 摩擦
+        pointVel(d, ra, vrel)
+        val vn2 = vrel[0] * nx + vrel[1] * ny + vrel[2] * nz
+        for (m in 0..2) tan[m] = vrel[m] - vn2 * bnN[k * 3 + m]
+        val tl = len(tan)
+        if (tl < 1e-4f) return
+        val kt = 1f + crossSq(ra, tan[0] / tl, tan[1] / tl, tan[2] / tl) * invI
+        val o = idx * 3
+        val ox = accT[o]; val oy = accT[o + 1]; val oz = accT[o + 2]
+        var ax = ox - tan[0] / kt; var ay = oy - tan[1] / kt; var az = oz - tan[2] / kt
+        val al = sqrt(ax * ax + ay * ay + az * az)
+        val lim = (if (abs(nz) > 0.5f) friction else wallFriction) * accN[idx]
+        if (al > lim) { val f = lim / al; ax *= f; ay *= f; az *= f }
+        accT[o] = ax; accT[o + 1] = ay; accT[o + 2] = az
+        applyImpulse(d, ra, ax - ox, ay - oy, az - oz)
+    }
+
+    /**
+     * サイコロどうしが点 c でぶつかる(b が寝ていれば動かない)。法線 n(b から a へ)は ns[off..off+2]、めり込みは pen
      * (負ならすき間)。すき間を 1 刻みで詰めるより速く近づいているときだけ、跳ね返し(e)と摩擦の撃力をかける
      */
     private fun hit(a: Die, b: Die?, c: FloatArray, ns: FloatArray, off: Int, pen: Float, e: Float) {
@@ -390,7 +439,7 @@ class DicePhysics(
         val tx = tan[0] / tl; val ty = tan[1] / tl; val tz = tan[2] / tl
         val kt = 1f + crossSq(ra, tx, ty, tz) * invI +
                  (if (!bStatic) 1f + crossSq(rb!!, tx, ty, tz) * invI else 0f)
-        val jt = min(tl / kt, FRICTION * jn)
+        val jt = min(tl / kt, (if (b == null) friction else pairFriction) * jn)
         applyImpulse(a, ra, -tx * jt, -ty * jt, -tz * jt)
         if (b != null && !bStatic) applyImpulse(b, rb, tx * jt, ty * jt, tz * jt)
     }
@@ -399,7 +448,7 @@ class DicePhysics(
      * 強くぶつかったときに、少しランダムに回して跳ねさせる。本物のサイコロは角が丸く面もわずかに不ぞろいなので、
      * 平らな面どうしでぶつかっても転がる。これがないと、振っても滑るだけで目が変わらない
      */
-    var kickSpin = 0.04f
+    var kickSpin = 0.08f
     var kickHop = 0.25f
 
     private fun kick(d: Die, speed: Float, nz: Float) {
@@ -480,6 +529,13 @@ class DicePhysics(
         return when (axis) { 0 -> if (pos) 2 else 5; 1 -> if (pos) 3 else 4; else -> if (pos) 1 else 6 }
     }
 
+    /** 見ている人に向いた面の傾き(度)。ほかのサイコロや壁に寄りかかって止まると大きくなる */
+    fun tiltDeg(d: Die): Float {
+        var m = 0f
+        for (k in 0..2) m = maxOf(m, abs(d.r[6 + k]))
+        return Math.toDegrees(kotlin.math.acos(m.coerceAtMost(1f).toDouble())).toFloat()
+    }
+
     private fun quatMul(a: FloatArray, b: FloatArray, out: FloatArray) {
         val w = a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3]
         val x = a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2]
@@ -489,4 +545,23 @@ class DicePhysics(
     }
 
     private fun len(v: FloatArray) = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+}
+
+/**
+ * 加速度センサーの値から、サイコロにかける重力を作る。
+ * ゆっくりした成分(傾き)はそのまま、速い成分(揺れ)は強める。ただし手で傾けたときの小さな揺れまで
+ * 強めると、少し傾けただけで滑りだすので、dead(m/s²)までの揺れは捨て、それを超えた分だけを強める。
+ */
+class ShakeFilter(var gain: Float = 6f, var dead: Float = 1.5f, private val tau: Float = 0.12f) {
+    private val low = floatArrayOf(0f, 0f, -9.81f)
+
+    /** raw: 見かけの重力(m/s²)。out: 同じ単位で、サイコロにかける重力 */
+    fun apply(raw: FloatArray, dt: Float, out: FloatArray) {
+        val a = 1f - kotlin.math.exp(-dt / tau)
+        for (k in 0..2) low[k] += (raw[k] - low[k]) * a
+        val fx = raw[0] - low[0]; val fy = raw[1] - low[1]; val fz = raw[2] - low[2]
+        val f = sqrt(fx * fx + fy * fy + fz * fz)
+        val s = if (f > dead) 1f + (gain - 1f) * (f - dead) / f else 1f
+        out[0] = low[0] + fx * s; out[1] = low[1] + fy * s; out[2] = low[2] + fz * s
+    }
 }

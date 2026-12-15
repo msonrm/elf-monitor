@@ -31,7 +31,7 @@ class Breakout(val w: Float, val h: Float, seed: Long = System.nanoTime()) {
     /** パドルの弧の中心線の半径 */
     val paddleR = fieldR - paddleThick / 2 - 1
     /** パドルの半分の角度 */
-    val paddleHalf = 0.30f
+    val paddleHalf = 0.36f
     val ballR = 4.5f
     val coreR = 7f
 

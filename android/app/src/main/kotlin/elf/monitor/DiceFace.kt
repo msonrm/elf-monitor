@@ -75,7 +75,6 @@ class DiceFace(
     private val path = Path()
 
     private var lastNs = 0L
-    private val gLow = floatArrayOf(0f, 0f, -Motion.G)
     private val gRef = floatArrayOf(0f, 0f, -Motion.G)
     private val g = FloatArray(3)
     /** 全部止まった時刻。合計は少し待ってから出す(すぐ出すと、転がりきる前のように見える) */
@@ -88,20 +87,16 @@ class DiceFace(
     }
 
     /**
-     * 振ると、その揺れを何倍かにして伝える(実物の箱より小さく、手で振ってもあまり動かないため)。
-     * 3.5 倍: 平らに持って 0.5G ほど上下に振れば浮いて回り、持ち歩く程度の揺れ(0.3G)では転がらない
+     * 振ると、その揺れを強めて伝える(実物の箱より小さく、手で振ってもあまり動かないため)。
+     * 手で傾けたときの小さな揺れは強めない(強めると、少し傾けただけで滑りだす)
      */
-    private val shakeGain = 3.5f
+    private val shake = ShakeFilter()
 
     /** 見かけの重力を読み、物理を dt 秒進める */
     fun advance(dt: Float) {
         val raw = motion() ?: floatArrayOf(0f, 0f, -Motion.G)
-        // ゆっくりした成分(傾き)と速い成分(揺れ)に分け、揺れだけを強める
-        val a = 1f - exp(-dt / 0.12f)
-        for (k in 0..2) {
-            gLow[k] += (raw[k] - gLow[k]) * a
-            g[k] = (gLow[k] + (raw[k] - gLow[k]) * shakeGain) * pxPerM
-        }
+        shake.apply(raw, dt, g)
+        for (k in 0..2) g[k] *= pxPerM
         // 寝ているサイコロは、傾きや揺れが変わったら起こす
         if (phys.dice.any { it.asleep }) {
             val dx = raw[0] - gRef[0]; val dy = raw[1] - gRef[1]; val dz = raw[2] - gRef[2]
@@ -151,10 +146,14 @@ class DiceFace(
         if (showTotal) drawTotal(c)
     }
 
-    /** 「2 + 3 + 1 + 6 = 12」。目は赤・黄・青・黒の順に、サイコロと同じ白地の札に、その色で書く */
+    /**
+     * 「2 + 3 + 1 + 6 = 12」。目は赤・黄・青・黒の順に、サイコロと同じ白地の札に、その色で書く。
+     * ほかのサイコロや壁に寄りかかって斜めに止まったものは「?」にし、合計の代わりに振り直しを促す
+     */
     private fun drawTotal(c: Canvas) {
-        val values = phys.dice.map { phys.topValue(it) }
-        val text = values.joinToString(" + ") + " = " + values.sum()
+        val values = phys.dice.map { if (phys.tiltDeg(it) > TILT_MAX) "?" else "${phys.topValue(it)}" }
+        val tail = if ("?" in values) "  → 振り直し" else " = ${values.sumOf { it.toInt() }}"
+        val text = values.joinToString(" + ") + tail
         // 札の分を見込んで、画面の幅に収まる大きさにする
         totalPaint.textSize = w * 0.075f
         val pad = totalPaint.textSize * 0.25f
@@ -180,15 +179,15 @@ class DiceFace(
         }
         values.forEachIndexed { i, v ->
             if (i > 0) put(" + ")
-            val dw = totalPaint.measureText("$v") + pad * 2
+            val dw = totalPaint.measureText(v) + pad * 2
             val tile = RectF(x, box.centerY() - th * 0.62f, x + dw, box.centerY() + th * 0.62f)
             totalPaint.color = Color.rgb(246, 246, 242)
             c.drawRoundRect(tile, th * 0.2f, th * 0.2f, totalPaint)
             totalPaint.color = pipColors[i % pipColors.size]
-            c.drawText("$v", x + pad, base, totalPaint)
+            c.drawText(v, x + pad, base, totalPaint)
             x += dw
         }
-        put(" = ${values.sum()}")
+        put(tail)
     }
 
     // ---------------------------------------------------------------- 投影
@@ -317,6 +316,8 @@ class DiceFace(
         Color.rgb((Color.red(color) * k).toInt(), (Color.green(color) * k).toInt(), (Color.blue(color) * k).toInt())
 
     companion object {
+        /** これより傾いて止まったサイコロは、目を読まずに振り直しを促す(度) */
+        private const val TILT_MAX = 15f
         private val SQUARE = arrayOf(floatArrayOf(-1f, -1f), floatArrayOf(1f, -1f), floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f))
     }
 }
