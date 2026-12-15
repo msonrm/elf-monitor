@@ -40,9 +40,9 @@ class DiceFace(
     private val cx = w / 2f
     private val cy = h / 2f
     /** カメラの高さ(床から)。大きいほど遠近が弱い */
-    private val camZ = size * 9f
-    /** 床に置いたサイコロの上面(高さ = 一辺)が等倍になるように縮める。壁ぎわでも画面からはみ出さない */
-    private val fit = (camZ - size) / camZ
+    private val camZ = size * 14f
+    /** ふたの高さが等倍になるように縮める。壁ぎわでも、積み重なっても、画面からはみ出さない */
+    private val fit = (camZ - phys.depth) / camZ
 
     // 目の色(赤・黄・青・黒)
     private val pipColors = intArrayOf(
