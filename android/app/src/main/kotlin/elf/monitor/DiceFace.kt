@@ -41,6 +41,8 @@ class DiceFace(
     private val cy = h / 2f
     /** カメラの高さ(床から)。大きいほど遠近が弱い */
     private val camZ = size * 9f
+    /** 床に置いたサイコロの上面(高さ = 一辺)が等倍になるように縮める。壁ぎわでも画面からはみ出さない */
+    private val fit = (camZ - size) / camZ
 
     // 目の色(赤・黄・青・黒)
     private val pipColors = intArrayOf(
@@ -53,7 +55,8 @@ class DiceFace(
         val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (k in 0..2) v[k] /= l
     }
 
-    private val floorPaint = Paint().apply { color = Color.rgb(0x14, 0x16, 0x1c) }
+    private val floorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x1a, 0x1c, 0x24) }
+    private val wallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x0c, 0x0c, 0x10) }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.rgb(0x2c, 0x2e, 0x38)
     }
@@ -124,8 +127,12 @@ class DiceFace(
     fun render(bmp: Bitmap, showTotal: Boolean) {
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
-        c.drawRoundRect(RectF(1f, 1f, w - 1f, h - 1f), 48f, 48f, floorPaint)
-        c.drawRoundRect(RectF(2f, 2f, w - 2f, h - 2f), 46f, 46f, rimPaint)
+        // 箱: 縁(ふたの高さ)から床(奥)までの壁を暗く、床を少し明るく
+        c.drawRoundRect(RectF(1f, 1f, w - 1f, h - 1f), 48f, 48f, wallPaint)
+        val floor = RectF(sx(2f, 0f), sy(2f, 0f), sx(w - 2f, 0f), sy(h - 2f, 0f))
+        val fr = 46f * scale(0f)
+        c.drawRoundRect(floor, fr, fr, floorPaint)
+        c.drawRoundRect(floor, fr, fr, rimPaint)
 
         // 影(床に落ちる、真上からの光)。高いほど薄い
         for (d in phys.dice) {
@@ -142,15 +149,22 @@ class DiceFace(
             val text = "合計 $total"
             val tw = totalPaint.measureText(text)
             val th = totalPaint.textSize
-            val top = h * 0.035f
-            val box = RectF(cx - tw / 2 - th * 0.5f, top, cx + tw / 2 + th * 0.5f, top + th * 1.45f)
+            // 上か下の、サイコロが少ないほうに出す
+            val bh = th * 1.45f
+            fun crowd(top: Float) = phys.dice.count { d ->
+                val y = sy(d.p[1], d.p[2]); y > top - size * 0.7f && y < top + bh + size * 0.7f
+            }
+            val upper = h * 0.035f
+            val lower = h * 0.965f - bh
+            val top = if (crowd(upper) <= crowd(lower)) upper else lower
+            val box = RectF(cx - tw / 2 - th * 0.5f, top, cx + tw / 2 + th * 0.5f, top + bh)
             c.drawRoundRect(box, box.height() / 2, box.height() / 2, totalBox)
             c.drawTextCentered(text, cx, box.centerY() + th * 0.36f, totalPaint)
         }
     }
 
     // ---------------------------------------------------------------- 投影
-    private fun scale(z: Float) = camZ / (camZ - z)
+    private fun scale(z: Float) = camZ / (camZ - z) * fit
     private fun sx(x: Float, z: Float) = cx + (x - cx) * scale(z)
     private fun sy(y: Float, z: Float) = cy + (y - cy) * scale(z)
 
