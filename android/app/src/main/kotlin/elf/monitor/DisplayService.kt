@@ -9,6 +9,8 @@
 //     スマホの画面が消えたら撮影を終える(画面を消したまま撮れないように)。
 //     音量ボタンなどで「自撮り」に切り替えたときは、通知でアプリに誘導する
 //     (裏からアプリの画面は開けないが、通知をタップしてもらえば開ける。開くと撮影が始まる)
+//   - 動きのある表示(サイコロ・ブロック崩し)は、その表示が決めた間隔(約 30 枚/秒)で送る。
+//     傾きを使う表示のあいだだけ、加速度センサーを動かす(Motion)
 package elf.monitor
 
 import android.app.ForegroundServiceStartNotAllowedException
@@ -124,6 +126,7 @@ class DisplayService : Service() {
     private val wake = LinkedBlockingQueue<Unit>()
     @Volatile private var faceIndex = 0
     private var lastSwitch = 0L
+    private var motionOn = false
 
     /** 撮影中のカメラ(メインスレッドでだけ触る) */
     private var camera: SelfieCamera? = null
@@ -184,6 +187,7 @@ class DisplayService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ElfMonitor:display").apply { acquire() }
             worker = Thread({ runLoop() }, "elf-display").apply { start() }
         }
+        updateMotion()
         return START_NOT_STICKY
     }
 
@@ -198,8 +202,17 @@ class DisplayService : Service() {
         Settings.setFaceIndex(this, faceIndex)
         AppLog.add("表示を切り替え: ${Faces.names[faceIndex]}($by)")
         wake.offer(Unit)
+        updateMotion()
         updateSession()
         getSystemService(NotificationManager::class.java).notify(NOTIFY_ID, notification())
+    }
+
+    /** 傾きを使う表示のあいだだけ、加速度センサーを動かす(メインスレッドで呼ぶ) */
+    private fun updateMotion() {
+        val want = running && !stopping && Faces.usesMotion(faceIndex)
+        if (want == motionOn) return
+        motionOn = want
+        if (want) Motion.start(this, fromScreen = false) else Motion.stop()
     }
 
     private fun createSession() = MediaSession(this, "ElfMonitor").apply {
@@ -365,13 +378,15 @@ class DisplayService : Service() {
             var frames = 1L
             var bytes = first.bytes.toLong()
             var lastAt = SystemClock.elapsedRealtime()
-            // 撮影中の速さを測る
+            // 撮影中・動きのある表示の速さを測る
             var fastFrames = 0; var fastBytes = 0L; var fastMs = 0L; var fastSince = 0L
             wake.clear()
             while (!stopping) {
-                // ふだんは次の秒の切り替わりまで待つ(表示を切り替えたら、すぐ描く)。撮影中は約 15 枚/秒
-                val fast = SelfieState.active
-                val waitMs = if (fast) maxOf(1L, lastAt + SELFIE_FRAME_MS - SystemClock.elapsedRealtime())
+                // ふだんは次の秒の切り替わりまで待つ(表示を切り替えたら、すぐ描く)。
+                // 撮影中は約 15 枚/秒、動きのある表示はその表示が決めた間隔
+                val frameMs = if (SelfieState.active) SELFIE_FRAME_MS else faces[faceIndex].frameMs
+                val fast = frameMs > 0
+                val waitMs = if (fast) maxOf(1L, lastAt + frameMs - SystemClock.elapsedRealtime())
                              else 1000 - System.currentTimeMillis() % 1000 + 5
                 wake.poll(waitMs, TimeUnit.MILLISECONDS)
                 if (stopping) break
@@ -385,7 +400,7 @@ class DisplayService : Service() {
                 lastAt = SystemClock.elapsedRealtime()
                 faces[fi].draw(bmp, Calendar.getInstance())
                 // 操作画面のプレビューは 1 秒に数回で足りる
-                if (!fast || frames % 5 == 0L) latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                if (!fast || frames % 3 == 0L) latestFrame = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 val pts = SystemClock.elapsedRealtimeNanos() - t0
                 val f = encoder.encode(forMonitor(bmp, flipped), pts / 1000)
                 elf.sendFrame(f.sample, pts, f.keyframe)
@@ -396,7 +411,8 @@ class DisplayService : Service() {
                     fastFrames++; fastBytes += f.bytes; fastMs += SystemClock.elapsedRealtime() - lastAt
                     if (fastFrames == 150) {
                         val sec = (SystemClock.elapsedRealtime() - fastSince) / 1000.0
-                        AppLog.add("撮影中: %.1f 枚/秒、1 枚 平均 %d バイト、描画〜送信 平均 %d ms".format(
+                        AppLog.add("%s: %.1f 枚/秒、1 枚 平均 %d バイト、描画〜送信 平均 %d ms".format(
+                            if (SelfieState.active) "撮影中" else Faces.names[fi],
                             fastFrames / sec, fastBytes / fastFrames, fastMs / fastFrames))
                         fastFrames = 0; fastBytes = 0; fastMs = 0
                     }
@@ -447,6 +463,7 @@ class DisplayService : Service() {
         camera = null
         SelfieState.active = false
         cancelSelfiePrompt()
+        if (motionOn) { motionOn = false; Motion.stop() }
         try { unregisterReceiver(detachReceiver) } catch (_: Exception) {}
         session?.release()
         session = null

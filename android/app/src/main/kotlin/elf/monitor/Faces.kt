@@ -14,9 +14,11 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import java.util.Calendar
 
-/** モニタに映す表示 1 つぶん。1 秒ごとに draw が呼ばれる */
+/** モニタに映す表示 1 つぶん。ふだんは 1 秒ごと(秒の切り替わり)に draw が呼ばれる */
 interface Face {
     val name: String
+    /** 動きのある表示は、描く間隔(ミリ秒)を返す。0 なら 1 秒ごと。いつでも変えてよい */
+    val frameMs: Long get() = 0L
     /** この表示に切り替わったとき(サービスの開始時も)に呼ばれる。タイマーはここから数え始める */
     fun onShow() {}
     fun draw(bmp: Bitmap, now: Calendar)
@@ -32,17 +34,28 @@ class FaceClock {
 object Faces {
     const val IMAGE = 2
     const val SELFIE = 5
-    val names = listOf("デジタル時計", "アナログ時計", "画像", "3分タイマー", "ポモドーロ", "自撮り")
+    const val DICE = 6
+    const val BREAKOUT = 7
+    val names = listOf("デジタル時計", "アナログ時計", "画像", "3分タイマー", "ポモドーロ", "自撮り",
+                       "サイコロ", "ブロック崩し")
 
-    /** buzz: スマホを振動させる(タイマーの終わりなど)。プレビューでは何もしない */
+    /** スマホの傾き(加速度センサー)を使う表示。この表示のあいだだけセンサーを動かす */
+    fun usesMotion(i: Int) = i == DICE || i == BREAKOUT
+
+    /**
+     * buzz: スマホを振動させる(タイマーの終わりなど)。プレビューでは何もしない
+     * motion: 見かけの重力(Motion.read)。確認用の書き出しでは決まった値を渡す
+     */
     fun all(ctx: Context, w: Int, h: Int, clock: FaceClock = FaceClock(),
-            buzz: (LongArray) -> Unit = {}): List<Face> = listOf(
+            buzz: (LongArray) -> Unit = {}, motion: () -> FloatArray? = Motion::read): List<Face> = listOf(
         DigitalClockFace(w, h),
         AnalogClockFace(w, h),
         ImageFace(ctx, w, h),
         CountdownFace(w, h, clock, buzz, minutes = 3),
         PomodoroFace(w, h, clock, buzz),
         SelfieFace(ctx, w, h),
+        DiceFace(w, h, clock, motion),
+        BreakoutFace(w, h, clock, motion, buzz),
     ).also { list -> check(list.map { it.name } == names) }
 }
 

@@ -72,18 +72,36 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val live = DisplayService.latestFrame
+            val i = Settings.faceIndex(this@MainActivity).mod(previewFaces.size)
+            val toNextSecond = 1000 - System.currentTimeMillis() % 1000 + 5
+            val delay: Long
             if (DisplayService.running && live != null) {
+                previewMotion(false)
                 preview.setImageBitmap(live)
                 previewShown = -1
+                // 動きのある表示は、送っている絵をこまめに映す
+                delay = if (SelfieState.active || Faces.usesMotion(i)) 66L else toNextSecond
             } else {
-                val i = Settings.faceIndex(this@MainActivity).mod(previewFaces.size)
+                // 止めているときは、ここで描く。傾きを使う表示は、スマホの画面側から見た向きで遊べる
+                previewMotion(Faces.usesMotion(i) && !DisplayService.running)
                 if (i != previewShown) { previewShown = i; previewClock.offsetMs = 0; previewFaces[i].onShow() }
                 previewFaces[i].draw(previewBmp, java.util.Calendar.getInstance())
                 preview.setImageBitmap(previewBmp)
                 preview.invalidate()
+                val fm = previewFaces[i].frameMs
+                delay = if (fm > 0) fm else toNextSecond
             }
-            ui.postDelayed(this, 1000 - System.currentTimeMillis() % 1000 + 5)
+            ui.postDelayed(this, delay)
         }
+    }
+
+    private var previewMotionOn = false
+
+    /** プレビューで傾きを使う表示のあいだだけ、加速度センサーを動かす */
+    private fun previewMotion(on: Boolean) {
+        if (on == previewMotionOn) return
+        previewMotionOn = on
+        if (on) Motion.start(this, fromScreen = true) else Motion.stop()
     }
 
     private val permissionReceiver = object : BroadcastReceiver() {
@@ -255,6 +273,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         AppLog.listener = null
         ui.removeCallbacks(tick)
+        previewMotion(false)
         super.onPause()
     }
 
@@ -384,6 +403,22 @@ class MainActivity : Activity() {
             SelfieState.active = false
             SelfieState.clear()
         }
+        // サイコロ: 決まった種で投げ、転がっている途中と止まったあと。スマホを立てたとき(重力が画面の下向き)
+        fun save(name: String) =
+            java.io.File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        for ((name, g) in listOf("dice" to floatArrayOf(0f, 0f, -Motion.G), "dice_upright" to floatArrayOf(0f, Motion.G, 0f))) {
+            val dice = DiceFace(240, 296, clock, { g }, seed = 7)
+            dice.onShow()
+            dice.simulate(0.12f)
+            if (name == "dice") { dice.render(bmp, false); save("dice_rolling") }
+            dice.simulate(3f)
+            dice.render(bmp, true); save(name)
+        }
+        // ブロック崩し: 見本の操作で、面の始まりと、しばらく遊んだところ
+        val bo = BreakoutFace(240, 296, clock, { null }, {}, seed = 3)
+        bo.advance(0.5f); bo.render(bmp); save("breakout_ready")
+        repeat(30 * 8) { bo.advance(1f / 30) }
+        bo.render(bmp); save("breakout_play")
         AppLog.add("確認用の絵を書き出しました: ${dir.path}")
     }
 
