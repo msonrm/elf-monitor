@@ -79,11 +79,14 @@ class DiceFace(
     private val g = FloatArray(3)
     /** 全部止まった時刻。合計は少し待ってから出す(すぐ出すと、転がりきる前のように見える) */
     private var stillSince = 0L
+    /** 出している目(赤・黄・青・黒の順、斜めのものは "?")。出していなければ null */
+    private var shown: List<String>? = null
 
     override fun onShow() {
         lastNs = 0L
         phys.throwAll()
         stillSince = 0L
+        shown = null
     }
 
     /**
@@ -114,8 +117,14 @@ class DiceFace(
         lastNs = t
         advance(dt)
         if (phys.allAsleep && stillSince == 0L) stillSince = t
-        render(bmp, phys.allAsleep && t - stillSince >= 300)
+        // 止まってから少し待って出す。出したあとは、滑る程度なら残し、目が変わったら消す
+        // (転がりだすと途中で斜めになり "?" に変わるので、ここで消える)
+        if (phys.allAsleep && t - stillSince >= 300) shown = reading()
+        else if (shown != null && reading() != shown) shown = null
+        renderWith(bmp, shown)
     }
+
+    private fun reading() = phys.dice.map { if (phys.tiltDeg(it) > TILT_MAX) "?" else "${phys.topValue(it)}" }
 
     /** 確認用: 物理だけを seconds 秒進める(書き出しの前に転がしきる) */
     fun simulate(seconds: Float) {
@@ -123,7 +132,9 @@ class DiceFace(
         while (left > 0) { advance(min(left, 1f / 30)); left -= 1f / 30 }
     }
 
-    fun render(bmp: Bitmap, showTotal: Boolean) {
+    fun render(bmp: Bitmap, showTotal: Boolean) = renderWith(bmp, if (showTotal) reading() else null)
+
+    private fun renderWith(bmp: Bitmap, label: List<String>?) {
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
         // 箱: 縁(ふたの高さ)から床(奥)までの壁を暗く、床を少し明るく
@@ -143,26 +154,29 @@ class DiceFace(
         val order = phys.dice.indices.sortedBy { phys.dice[it].p[2] }
         for (i in order) drawDie(c, phys.dice[i], pipColors[i % pipColors.size])
 
-        if (showTotal) drawTotal(c)
+        if (label != null) drawTotal(c, label)
     }
 
     /**
      * 「2 + 3 + 1 + 6 = 12」。目は赤・黄・青・黒の順に、サイコロと同じ白地の札に、その色で書く。
-     * ほかのサイコロや壁に寄りかかって斜めに止まったものは「?」にし、合計の代わりに振り直しを促す
+     * ほかのサイコロや壁に寄りかかって斜めに止まったものは「?」にし、2 行目で振り直しを促す
+     * (どうせ振り直すので、少しサイコロに掛かってもよい)
      */
-    private fun drawTotal(c: Canvas) {
-        val values = phys.dice.map { if (phys.tiltDeg(it) > TILT_MAX) "?" else "${phys.topValue(it)}" }
-        val tail = if ("?" in values) "  → 振り直し" else " = ${values.sumOf { it.toInt() }}"
-        val text = values.joinToString(" + ") + tail
+    private fun drawTotal(c: Canvas, values: List<String>) {
+        val retry = "?" in values
+        val tail = if (retry) "" else " = ${values.sumOf { it.toInt() }}"
+        val line1 = values.joinToString(" + ") + tail
+        val line2 = "振り直してね"
         // 札の分を見込んで、画面の幅に収まる大きさにする
         totalPaint.textSize = w * 0.075f
         val pad = totalPaint.textSize * 0.25f
-        fun width() = totalPaint.measureText(text) + values.size * pad * 2 + totalPaint.textSize
-        if (width() > w * 0.96f) totalPaint.textSize *= w * 0.96f / width()
+        fun width1() = totalPaint.measureText(line1) + values.size * pad * 2
+        if (width1() + totalPaint.textSize > w * 0.96f) totalPaint.textSize *= w * 0.96f / (width1() + totalPaint.textSize)
         val th = totalPaint.textSize
-        val tw = width() - th
+        val tw = maxOf(width1(), if (retry) totalPaint.measureText(line2) else 0f)
+        val lineH = th * 1.6f
+        val bh = if (retry) lineH + th * 1.2f else lineH
         // 上か下の、サイコロが少ないほうに出す
-        val bh = th * 1.6f
         fun crowd(top: Float) = phys.dice.count { d ->
             val y = sy(d.p[1], d.p[2]); y > top - size * 0.7f && y < top + bh + size * 0.7f
         }
@@ -170,9 +184,10 @@ class DiceFace(
         val lower = h * 0.965f - bh
         val top = if (crowd(upper) <= crowd(lower)) upper else lower
         val box = RectF(cx - tw / 2 - th * 0.5f, top, cx + tw / 2 + th * 0.5f, top + bh)
-        c.drawRoundRect(box, bh / 2, bh / 2, totalBox)
-        val base = box.centerY() + th * 0.36f
-        var x = box.left + th * 0.5f
+        c.drawRoundRect(box, lineH / 2, lineH / 2, totalBox)
+        val mid = top + lineH / 2
+        val base = mid + th * 0.36f
+        var x = cx - width1() / 2
         fun put(s: String) {
             totalPaint.color = Color.WHITE
             c.drawText(s, x, base, totalPaint); x += totalPaint.measureText(s)
@@ -180,14 +195,17 @@ class DiceFace(
         values.forEachIndexed { i, v ->
             if (i > 0) put(" + ")
             val dw = totalPaint.measureText(v) + pad * 2
-            val tile = RectF(x, box.centerY() - th * 0.62f, x + dw, box.centerY() + th * 0.62f)
+            val tile = RectF(x, mid - th * 0.62f, x + dw, mid + th * 0.62f)
             totalPaint.color = Color.rgb(246, 246, 242)
             c.drawRoundRect(tile, th * 0.2f, th * 0.2f, totalPaint)
             totalPaint.color = pipColors[i % pipColors.size]
             c.drawText(v, x + pad, base, totalPaint)
             x += dw
         }
-        put(tail)
+        if (retry) {
+            totalPaint.color = Color.WHITE
+            c.drawTextCentered(line2, cx, top + lineH + th * 0.82f, totalPaint)
+        } else put(tail)
     }
 
     // ---------------------------------------------------------------- 投影
