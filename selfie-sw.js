@@ -1,7 +1,7 @@
 // selfie-sw.js
 // sELFie(selfie.html)を、ホーム画面のアプリとして、電波がないところでも開けるようにする。
 // まずネットから取り、取れなければ前に取っておいたものを使う(更新はすぐ届く)
-const CACHE = 'selfie-v2';
+const CACHE = 'selfie-v3';
 const FILES = ['selfie.html', 'elfproto.js', 'elfsender.js', 'selfie.webmanifest',
                'selfie-icon-192.png', 'selfie-icon-512.png', 'selfie-icon-maskable-512.png'];
 

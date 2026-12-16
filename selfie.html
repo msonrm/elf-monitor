@@ -159,8 +159,11 @@ function drawMonitor() {
   const W = cv.width, H = cv.height, now = performance.now();
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   if (video.videoWidth) {   // 全体が入るように縮める(写真に写る範囲をそのまま見せる)
+    // モニタは写る本人が見るので、鏡のように左右を反転して送る(スマホの画面と写真はそのまま)
     const vw = video.videoWidth, vh = video.videoHeight, sc = Math.min(W / vw, H / vh);
+    ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);
     ctx.drawImage(video, (W - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
+    ctx.restore();
   }
   if (count) {   // 中央の輪: 残り時間の分だけ白く、だんだん減る
     const left = Math.max(0, 1 - (now - count.start) / count.total);
