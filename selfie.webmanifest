@@ -1,0 +1,17 @@
+{
+  "name": "sELFie",
+  "short_name": "sELFie",
+  "description": "背面カメラの映像をスマホ用モニタ（Elfcast）にも映して自撮りする",
+  "id": "./selfie.html",
+  "start_url": "./selfie.html",
+  "scope": "./selfie",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "ja",
+  "icons": [
+    { "src": "selfie-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "selfie-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "selfie-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
