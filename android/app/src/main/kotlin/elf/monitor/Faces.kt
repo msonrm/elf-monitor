@@ -36,8 +36,9 @@ object Faces {
     const val SELFIE = 5
     const val DICE = 6
     const val BREAKOUT = 7
+    const val GAME = 8
     val names = listOf("デジタル時計", "アナログ時計", "画像", "3分タイマー", "ポモドーロ", "自撮り",
-                       "サイコロ", "ブロック崩し")
+                       "サイコロ", "ブロック崩し", "ゲーム")
 
     /** スマホの傾き(加速度センサー)を使う表示。この表示のあいだだけセンサーを動かす */
     fun usesMotion(i: Int) = i == DICE || i == BREAKOUT
@@ -56,6 +57,7 @@ object Faces {
         SelfieFace(ctx, w, h),
         DiceFace(w, h, clock, motion),
         BreakoutFace(w, h, clock, motion, buzz),
+        GameFace(ctx, w, h),
     ).also { list -> check(list.map { it.name } == names) }
 }
 

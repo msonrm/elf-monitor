@@ -1,0 +1,3 @@
+[submodule "android/third_party/fake-08"]
+	path = android/third_party/fake-08
+	url = https://github.com/jtothebell/fake-08.git

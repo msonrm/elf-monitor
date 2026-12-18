@@ -17,6 +17,16 @@ android {
         targetSdk = 36
         versionCode = buildNo
         versionName = versionTag ?: "0.1-dev.$buildNo"
+        // ゲームのエンジン(fake-08、C++)。Pixel など 64 ビットの ARM だけ
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     // 署名の鍵を固定する(鍵が変わると上書きインストールできないため)。CI では Secrets から渡す

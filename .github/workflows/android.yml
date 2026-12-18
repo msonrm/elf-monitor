@@ -22,6 +22,8 @@ jobs:
         working-directory: android
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
       - uses: actions/setup-java@v6
         with:

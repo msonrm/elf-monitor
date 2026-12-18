@@ -18,6 +18,14 @@ object Settings {
     fun selfTimer(ctx: Context): Boolean = prefs(ctx).getBoolean("selfTimer", false)
     fun setSelfTimer(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("selfTimer", on).apply()
 
+    /** ゲーム: 拡大のしかた(Game.Scale の番号)、音、最後に遊んだカート */
+    fun gameScale(ctx: Context): Int = prefs(ctx).getInt("gameScale", 0)
+    fun setGameScale(ctx: Context, i: Int) = prefs(ctx).edit().putInt("gameScale", i).apply()
+    fun gameSound(ctx: Context): Boolean = prefs(ctx).getBoolean("gameSound", true)
+    fun setGameSound(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("gameSound", on).apply()
+    fun gameCart(ctx: Context): String? = prefs(ctx).getString("gameCart", null)
+    fun setGameCart(ctx: Context, name: String) = prefs(ctx).edit().putString("gameCart", name).apply()
+
     fun autoStart(ctx: Context): Boolean = prefs(ctx).getBoolean("autoStart", true)
     fun setAutoStart(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("autoStart", on).apply()
 }
