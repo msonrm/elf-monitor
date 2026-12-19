@@ -103,8 +103,9 @@ std::string resolveCart(const std::string& requested) {
 
 /**
  * load の代わり。名前を合わせ、次のフレームの切り替えとして予約する。
- * fake-08 の load は、カートの Lua を実行している途中で次のカートを読み込み(Lua の状態を作り直す)、落ちる。
- * 予約なら、いまのフレームが終わってから読み込まれる(START のメニューの「リセット」と同じ道)
+ * fake-08 の load は、カートの Lua を実行している途中で次のカートを読み込み、その場で動かし始める(入れ子になる)。
+ * 予約なら、いまのフレームが終わってから読み込まれる(START のメニューの「リセット」と同じ道)ので、
+ * 新しい Lua の状態に、次の run の初めで printh と load を差し替えられる
  */
 int hookLoad(lua_State* L) {
     if (lua_gettop(L) < 1 || !lua_isstring(L, 1) || !_vm) return 0;
