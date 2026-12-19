@@ -9,8 +9,9 @@
 # 内側は行の終わりを残して外側に渡す。
 #
 # 2. picoluaapi.cpp: peek(addr, n) の n を 8192 までに絞っている。BBS には、それより長く読むカートがある
-#    (Into Ruins は 1 本目が上のメモリに残したデータを、2 本目が 10019 バイトまとめて読む)。0x10000 までにする。
-# 3. z8lua の lpico8lib.c: chr(...) も 8192 文字までに絞っている。いくつでも受ける。
+#    (Into Ruins は 1 本目が上のメモリに残したデータを、2 本目が 10019 バイトまとめて読む)。PICO-8 0.2.5 からの上限 32767 にする。
+# 3. z8lua の lpico8lib.c: chr(...) も 8192 文字までに絞っている。32767 までにする
+#    (z8lua の新しい版では直っているが、fake-08 はまだ古い版を使っている)。
 
 function(z8_replace content_var old new)
     string(FIND "${${content_var}}" "${old}" at)
@@ -75,7 +76,7 @@ endfunction()
 function(fake08_patched_api src dst)
     file(READ "${src}" API)
     z8_replace(API [=[numToReturn = tmpNumToReturn > 8192 ? 8192 : tmpNumToReturn;]=]
-                   [=[numToReturn = tmpNumToReturn > 0x10000 ? 0x10000 : tmpNumToReturn;  /* elf-monitor: was 8192 */]=])
+                   [=[numToReturn = tmpNumToReturn > 32767 ? 32767 : tmpNumToReturn;  /* elf-monitor: PICO-8 0.2.5+ allows 32767 (was 8192) */]=])
     file(WRITE "${dst}" "${API}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${src}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
 endfunction()
@@ -88,8 +89,9 @@ function(z8lua_patched_pico8lib src dst)
     for (size_t i = 0; i < numargs; i++) {
         s[i] = (char)(uint8_t)lua_tonumber(l, i + 1);
     }
-    lua_pushlstring(l, s, numargs);]=] [=[    /* elf-monitor: any number of arguments (was 8192) */
+    lua_pushlstring(l, s, numargs);]=] [=[    /* elf-monitor: PICO-8 0.2.5+ allows 32767 (was 8192), as in newer z8lua */
     size_t numargs = lua_gettop(l);
+    if (numargs > 32767) numargs = 32767;
     char *s = (char *)malloc(numargs > 0 ? numargs : 1);
     for (size_t i = 0; i < numargs; i++) {
         s[i] = (char)(uint8_t)lua_tonumber(l, i + 1);
