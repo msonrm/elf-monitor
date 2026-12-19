@@ -4,6 +4,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <string>
 
 namespace elfcore {
 
@@ -33,5 +34,12 @@ const uint32_t* frame();
 int audio(int16_t* out);
 /** ゲームが決めた速さ(30 か 60) */
 int targetFps();
+/**
+ * カートが終わった(エラーか、ゲームのメニューから抜けた)ら 1 回だけ true を返し、message にエラーの文を入れる
+ * (エラーでなければ空)。そのあとは、次に load するまで run は何もしない
+ */
+bool takeExit(std::string* message);
+/** カートの名前の行(コードの先頭のコメント 2 行まで、改行区切り)。読めなければ空 */
+std::string cartHeader(const char* path);
 
 }  // namespace elfcore

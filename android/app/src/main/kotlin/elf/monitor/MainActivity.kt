@@ -179,7 +179,7 @@ class MainActivity : Activity() {
         root.addView(imageRow)
         gameRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(row(button("ゲームを追加") { pickCarts() }))
+            addView(row(button("ゲームを追加") { pickCarts() }, button("選んでいるゲームを削除") { confirmDeleteCart() }))
             addView(CheckBox(this@MainActivity).apply {
                 text = "ゲームの音（スマホのスピーカーから）"
                 isChecked = Settings.gameSound(this@MainActivity)
@@ -189,7 +189,8 @@ class MainActivity : Activity() {
                 textSize = 13f
                 text = "Bluetooth のゲームパッドで遊びます（このアプリを開いて、スマホの画面が点いているあいだ）。" +
                        "十字キーで移動、A が 🅾、B が ❎。START で一覧（左右で選んで A）、START 長押しでゲームのメニュー、" +
-                       "SELECT で拡大のしかた（全体・2倍・等倍）。カートは .p8.png（PICO-8 の BBS の「Cart」）か .p8 です。"
+                       "SELECT で拡大のしかた（全体・2倍・等倍）。ゲームの説明にあるキーボードのキーは、Z・C・N が 🅾、X・V・M が ❎ です。" +
+                       "カートは .p8.png（PICO-8 の BBS の「Cart」）か .p8 です。削除は、一覧で選んでいるゲームが消えます。"
             })
         }
         root.addView(gameRow)
@@ -461,6 +462,9 @@ class MainActivity : Activity() {
             save("game_${sc.name.lowercase()}")
         }
         if (!Game.playing) { gf.draw(bmp, now); save("game_list") }
+        gf.renderNotice(android.graphics.Canvas(bmp), Game.Notice("Slimeclimb",
+            "582 行目: attempt to perform arithmetic on field 't' (a function value)"))
+        save("game_error")
         AppLog.add("確認用の絵を書き出しました: ${dir.path}")
     }
 
@@ -560,6 +564,19 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         startActivityForResult(intent, PICK_CARTS)
+    }
+
+    /** 一覧で選んでいるカート(モニタやプレビューに出ているもの)を、確かめてから消す */
+    private fun confirmDeleteCart() {
+        val f = Game.selectedCart()
+        if (f == null) { AppLog.setStatus("削除するゲームがありません"); return }
+        val info = Carts.info(f)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("ゲームを削除")
+            .setMessage("「${info.title}」（${f.name}）を削除しますか？\nゲームの保存データは残ります。")
+            .setPositiveButton("削除") { _, _ -> Game.delete(f); refresh() }
+            .setNegativeButton("やめる", null)
+            .show()
     }
 
     private fun importCarts(uris: List<Uri>) = Thread {

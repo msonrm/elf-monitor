@@ -17,6 +17,7 @@ int main(int argc, char** argv) {
         int f; unsigned b;
         if (sscanf(argv[i], "%d:%u", &f, &b) == 2) presses.push_back({f, b});
     }
+    printf("header=[%s]\n", elfcore::cartHeader(argv[1]).c_str());
     mkdir("coredata", 0777);   // カートの保存データ(cartdata)は、いまのフォルダの coredata に
     elfcore::init("coredata");
     elfcore::load(argv[1]);
@@ -26,6 +27,8 @@ int main(int argc, char** argv) {
         unsigned b = 0;
         for (auto& p : presses) if (f >= p.first && f < p.first + 6) b |= p.second;
         elfcore::run(b);
+        std::string msg;
+        if (elfcore::takeExit(&msg)) printf("exit at frame %d: [%s]\n", f, msg.c_str());
         int n = elfcore::audio(audio);
         audioTotal += n;
         for (int i = 0; i < n * 2; i++) peak = abs(audio[i]) > peak ? abs(audio[i]) : peak;

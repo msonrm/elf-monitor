@@ -76,6 +76,40 @@ object Carts {
         return textCartImage(file)
     }
 
+    /** 一覧の名前の欄に出すもの。title はゲームの名前、sub は 2 行目(作者など。なければ空) */
+    class Info(val title: String, val sub: String)
+
+    private val infos = HashMap<String, Info>()
+
+    /**
+     * カートの名前と 2 行目。PICO-8 と同じく、コードの先頭のコメント 2 行から取る(なければファイル名)。
+     * PICO-8 のコードでは小文字が大きい字に見えるので、「iNTO rUINS」のように大文字が多いときは大小を入れ替える
+     */
+    fun info(file: File): Info {
+        val key = "${file.path}:${file.lastModified()}"
+        synchronized(infos) { infos[key]?.let { return it } }
+        val lines = try { GameCore.nativeCartHeader(file.path) } catch (_: Throwable) { "" }
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val info = Info(lines.getOrNull(0)?.let(::picoCase) ?: title(file).replace('_', ' '),
+                        lines.getOrNull(1)?.let(::picoCase) ?: "")
+        synchronized(infos) { infos[key] = info }
+        return info
+    }
+
+    private fun picoCase(s: String): String {
+        val upper = s.count { it in 'A'..'Z' }
+        val lower = s.count { it in 'a'..'z' }
+        if (lower == 0 || upper <= lower) return s
+        return s.map { if (it.isUpperCase()) it.lowercaseChar() else it.uppercaseChar() }.joinToString("")
+    }
+
+    /** カートを消す(保存データ cartdata は残る) */
+    fun delete(file: File): Boolean {
+        val ok = file.delete()
+        if (ok) AppLog.add("ゲームを削除しました: ${file.name}")
+        return ok
+    }
+
     /** 表示用の名前(拡張子を除く) */
     fun title(file: File) = file.name.removeSuffix(".png").removeSuffix(".PNG").removeSuffix(".p8").removeSuffix(".P8")
 

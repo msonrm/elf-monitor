@@ -1,5 +1,5 @@
 // GameCore.kt
-// fake-08(.p8 のゲームを動かすエンジン、C++)の呼び口。どれも Game のスレッドからだけ呼ぶ。
+// fake-08(.p8 のゲームを動かすエンジン、C++)の呼び口。nativeCartHeader のほかは、Game のスレッドからだけ呼ぶ。
 package elf.monitor
 
 object GameCore {
@@ -23,4 +23,8 @@ object GameCore {
     external fun nativeLoad(path: String)
     external fun nativeRun(buttons: Int, frame: IntArray, audio: ShortArray): Int
     external fun nativeTargetFps(): Int
+    /** カートが終わったら、エラーの文(なければ空)を 1 回だけ返す。終わっていなければ null */
+    external fun nativeTakeExit(): String?
+    /** カートの名前の行(先頭のコメント 2 行まで、改行区切り)。どのスレッドから呼んでもよい */
+    external fun nativeCartHeader(path: String): String
 }

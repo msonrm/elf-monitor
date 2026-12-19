@@ -43,6 +43,11 @@ object Game {
         private set
     @Volatile var sound = true
 
+    /** カートがエラーで止まったときの知らせ(一覧の上に出し、ボタンを押すと消える) */
+    class Notice(val title: String, val message: String)
+    @Volatile var notice: Notice? = null
+        private set
+
     private val frameLock = Any()
     private val frame = IntArray(GameCore.W * GameCore.H)
     private var frameValid = false
@@ -106,6 +111,10 @@ object Game {
 
     /** ゲームパッドのボタンが押された・はなされた(メインスレッドから) */
     fun press(p: Pad, down: Boolean): Unit = synchronized(this) {
+        if (notice != null) {   // 知らせを消すだけ(押したボタンは一覧にも渡さない)
+            if (down) notice = null
+            return
+        }
         val b = bit(p)
         if (b != 0) held = if (down) held or b else held and b.inv()
         if (playing) {
@@ -156,6 +165,39 @@ object Game {
         resume()
     }
 
+    /** カートを消す。遊んでいる途中のカートなら、それも終える */
+    fun delete(f: File): Boolean = synchronized(this) {
+        if (!Carts.delete(f)) return false
+        if (f.path == current?.path) {
+            current = null
+            playing = false
+        }
+        val at = selected
+        refreshCarts()
+        selected = at.coerceIn(0, (carts.size - 1).coerceAtLeast(0))
+        true
+    }
+
+    /** 一覧で選んでいるカート */
+    fun selectedCart(): File? = carts.getOrNull(selected)
+
+    /** カートが終わった(エラーか、ゲームのメニューから抜けた)。一覧に戻る(ゲームのスレッドから) */
+    private fun onExit(message: String) = synchronized(this) {
+        val f = current
+        current = null
+        playing = false
+        coreLoaded = false
+        synchronized(frameLock) { frameValid = false }
+        if (message.isNotEmpty()) {
+            val text = message.replace(Regex("""\[string "[^"]*"\]:(\d+):\s*"""), "$1 行目: ")
+            notice = Notice(f?.let { Carts.info(it).title } ?: "ゲーム", text)
+            AppLog.add("ゲームがエラーで止まりました（${f?.name}）: $message")
+        } else {
+            AppLog.add("ゲームを終えました: ${f?.name}")
+        }
+        refreshCarts(f)
+    }
+
     private fun cycleScale() {
         scale = Scale.entries[(scale.ordinal + 1) % Scale.entries.size]
         scaleChangedAt = SystemClock.elapsedRealtime()
@@ -191,7 +233,9 @@ object Game {
                     if (suppress) { if (mask == 0) suppress = false; mask = 0 }
                     if (pauseFrames > 0) { pauseFrames--; mask = mask or GameCore.PAUSE }
                     val n = GameCore.nativeRun(mask, buf, audio)
-                    synchronized(frameLock) {
+                    val exit = GameCore.nativeTakeExit()
+                    if (exit != null) onExit(exit)
+                    else synchronized(frameLock) {
                         System.arraycopy(buf, 0, frame, 0, buf.size)
                         frameValid = true
                     }

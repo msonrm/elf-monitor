@@ -41,6 +41,23 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
         textAlign = Paint.Align.CENTER
         textSize = w * 0.055f
     }
+    private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        textSize = 19f
+    }
+    private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xb0, 0xb0, 0xb8)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        textAlign = Paint.Align.CENTER
+        textSize = 14f
+    }
+    private val msgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0xff, 0xf1, 0xe8)
+        typeface = Typeface.MONOSPACE
+        textSize = 12.5f
+    }
     private val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 0, 0, 0) }
 
     /** 一覧の送りの動き(選んでいる位置に向かって近づく) */
@@ -53,8 +70,12 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
         Game.touch(ctx)
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
-        if (Game.playing && Game.copyFrame(pixels)) renderGame(c, pixels, Game.scale)
-        else renderList(c)
+        val notice = Game.notice
+        when {
+            notice != null -> renderNotice(c, notice)
+            Game.playing && Game.copyFrame(pixels) -> renderGame(c, pixels, Game.scale)
+            else -> renderList(c)
+        }
         if (SystemClock.elapsedRealtime() - Game.scaleChangedAt < 1200) badge(c, "拡大: ${Game.scale.label}")
     }
 
@@ -89,10 +110,11 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
         listPos = if (listPos.isNaN()) sel.toFloat() else listPos + (sel - listPos) * 0.4f
         if (kotlin.math.abs(sel - listPos) < 0.01f) listPos = sel.toFloat()
 
-        val cw = Carts.CART_W.toFloat()
-        val ch = Carts.CART_H.toFloat()
-        val gap = 14f
-        val top = h * 0.085f
+        // カートの絵は少し小さくして、下に名前の欄を空ける
+        val cw = Carts.CART_W * CARD_SCALE
+        val ch = Carts.CART_H * CARD_SCALE
+        val gap = 12f
+        val top = 12f
         val first = kotlin.math.floor(listPos).toInt() - 1
         for (i in first..first + 3) {
             val f = carts.getOrNull(i) ?: continue
@@ -100,11 +122,43 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
             if (x > w || x + cw < 0) continue
             c.drawBitmap(image(f), null, RectF(x, top, x + cw, top + ch), if (i == sel) cardPaint else dim)
         }
-        val playingHere = carts[sel].path == Game.current?.path
-        val y = top + ch + h * 0.085f
+
+        // 名前の欄: ゲームの名前と 2 行目(作者など)、何本目か
+        val info = Carts.info(carts[sel])
+        val maxW = w - 28f
+        val nameTop = top + ch + 26f
+        c.drawTextCentered(fit(info.title, titlePaint, maxW), cx, nameTop, titlePaint)
+        if (info.sub.isNotEmpty()) c.drawTextCentered(fit(info.sub, subPaint, maxW), cx, nameTop + 21f, subPaint)
         c.drawTextCentered("${if (sel > 0) "◀  " else "    "}${sel + 1} / ${carts.size}${if (sel < carts.size - 1) "  ▶" else "    "}",
-                           cx, y, textPaint)
-        c.drawTextCentered(if (playingHere) "A でつづきから" else "A で遊ぶ", cx, y + h * 0.075f, hintPaint)
+                           cx, h - 30f, subPaint)
+    }
+
+    /** 幅に入らなければ、後ろを … にする */
+    private fun fit(s: String, p: Paint, maxW: Float): String {
+        if (p.measureText(s) <= maxW) return s
+        val n = p.breakText(s, true, maxW - p.measureText("…"), null)
+        return s.take(n).trimEnd() + "…"
+    }
+
+    // ---------------------------------------------------------------- エラーの知らせ
+    fun renderNotice(c: Canvas, n: Game.Notice) {
+        val cx = w / 2f
+        c.drawColor(Color.rgb(0x1d, 0x2b, 0x53))
+        c.drawTextCentered("止まりました", cx, 62f, titlePaint)
+        c.drawTextCentered(fit(n.title, subPaint, w - 40f), cx, 86f, subPaint)
+        // エラーの文は英語なので、幅で折り返す(長ければ 9 行まで)
+        var y = 118f
+        var rest = n.message
+        var lines = 0
+        while (rest.isNotEmpty() && lines < 9) {
+            var k = msgPaint.breakText(rest, true, w - 44f, null).coerceAtLeast(1)
+            if (k < rest.length) rest.lastIndexOf(' ', k).takeIf { it > k / 2 }?.let { k = it + 1 }
+            c.drawText(rest.take(k).trimEnd(), 22f, y, msgPaint)
+            rest = rest.drop(k).trimStart()
+            y += msgPaint.textSize * 1.3f
+            lines++
+        }
+        c.drawTextCentered("ボタンを押すと一覧へ", cx, h - 34f, hintPaint)
     }
 
     private fun image(f: File): Bitmap {
@@ -122,5 +176,7 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
     companion object {
         /** 「全体」の大きさ。240x296 の角丸(半径 50px ほど)の内側に、四隅まで入る */
         const val FIT_SIZE = 224
+        /** 一覧のカートの絵の大きさ(160x205 に掛ける) */
+        const val CARD_SCALE = 0.78f
     }
 }
