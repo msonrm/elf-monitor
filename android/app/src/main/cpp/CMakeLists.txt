@@ -5,14 +5,21 @@ project(elfcore C CXX)
 
 set(F8 ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/fake-08)
 
-# platform/libretro/Makefile.common と同じ顔ぶれ
+# platform/libretro/Makefile.common と同じ顔ぶれ(lparser.c・lpico8lib.c・picoluaapi.cpp は直したもの。fake08_patch.cmake)
 set(Z8 ${F8}/libs/z8lua)
+include(${CMAKE_CURRENT_SOURCE_DIR}/fake08_patch.cmake)
+set(Z8_PARSER ${CMAKE_CURRENT_BINARY_DIR}/patched/lparser.c)
+z8lua_patched_parser(${Z8}/lparser.c ${Z8_PARSER})
+set(Z8_PICO8LIB ${CMAKE_CURRENT_BINARY_DIR}/patched/lpico8lib.c)
+z8lua_patched_pico8lib(${Z8}/lpico8lib.c ${Z8_PICO8LIB})
+set(F8_API ${CMAKE_CURRENT_BINARY_DIR}/patched/picoluaapi.cpp)
+fake08_patched_api(${F8}/source/picoluaapi.cpp ${F8_API})
 set(F8_C
     ${Z8}/eris.c ${Z8}/lapi.c ${Z8}/lauxlib.c ${Z8}/lbaselib.c ${Z8}/lbitlib.c ${Z8}/lcode.c
     ${Z8}/lcorolib.c ${Z8}/lctype.c ${Z8}/ldblib.c ${Z8}/ldebug.c ${Z8}/ldo.c ${Z8}/ldump.c
     ${Z8}/lfunc.c ${Z8}/lgc.c ${Z8}/linit.c ${Z8}/liolib.c ${Z8}/llex.c ${Z8}/lmem.c
-    ${Z8}/loadlib.c ${Z8}/lobject.c ${Z8}/lopcodes.c ${Z8}/loslib.c ${Z8}/lparser.c
-    ${Z8}/lpico8lib.c ${Z8}/lstate.c ${Z8}/lstring.c ${Z8}/lstrlib.c ${Z8}/ltable.c
+    ${Z8}/loadlib.c ${Z8}/lobject.c ${Z8}/lopcodes.c ${Z8}/loslib.c ${Z8_PARSER}
+    ${Z8_PICO8LIB} ${Z8}/lstate.c ${Z8}/lstring.c ${Z8}/lstrlib.c ${Z8}/ltable.c
     ${Z8}/ltablib.c ${Z8}/ltests.c ${Z8}/ltm.c ${Z8}/lundump.c ${Z8}/lvm.c ${Z8}/lzio.c
     ${F8}/libs/simpleini/ConvertUTF.c
     ${F8}/libs/miniz/miniz.c)
@@ -23,7 +30,7 @@ set(F8_CXX
     ${F8}/source/emojiconversion.cpp ${F8}/source/filehelpers.cpp ${F8}/source/filter.cpp
     ${F8}/source/fontdata.cpp ${F8}/source/graphics.cpp ${F8}/source/hostCommonFunctions.cpp
     ${F8}/source/logger.cpp ${F8}/source/mathhelpers.cpp ${F8}/source/nibblehelpers.cpp
-    ${F8}/source/picoluaapi.cpp ${F8}/source/printHelper.cpp
+    ${F8_API} ${F8}/source/printHelper.cpp
     ${F8}/source/stringToDataHelpers.cpp ${F8}/source/synth.cpp ${F8}/source/vm.cpp)
 
 # fake-08 の Android.mk と同じく、.c も C++ としてコンパイルする(z8lua は C++ 前提)

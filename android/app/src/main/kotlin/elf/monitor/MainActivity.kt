@@ -462,6 +462,12 @@ class MainActivity : Activity() {
             save("game_${sc.name.lowercase()}")
         }
         if (!Game.playing) { gf.draw(bmp, now); save("game_list") }
+        for (i in Game.carts.indices.take(4)) {
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(android.graphics.Color.BLACK)
+            gf.renderList(c, i)
+            save("game_list_$i")
+        }
         gf.renderNotice(android.graphics.Canvas(bmp), Game.Notice("Slimeclimb",
             "582 行目: attempt to perform arithmetic on field 't' (a function value)"))
         save("game_error")

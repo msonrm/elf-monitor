@@ -2,9 +2,11 @@
 // libretro のフロントエンド(RetroArch の役)を最小限だけ受け持つ。
 #include "elfcore.h"
 
+#include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <string>
 
 #include "cart.h"
@@ -23,6 +25,10 @@ template <typename Tag, typename Tag::type M>
 struct Rob { friend typename Tag::type get(Tag) { return M; } };
 struct VmLuaState { typedef lua_State* Vm::*type; friend type get(VmLuaState); };
 template struct Rob<VmLuaState, &Vm::_luaState>;
+struct VmCartParam { typedef std::string Vm::*type; friend type get(VmCartParam); };
+template struct Rob<VmCartParam, &Vm::_cartParam>;
+struct VmBreadcrumb { typedef std::string Vm::*type; friend type get(VmBreadcrumb); };
+template struct Rob<VmBreadcrumb, &Vm::_cartBreadcrumb>;
 }  // namespace
 
 namespace elfcore {
@@ -53,15 +59,96 @@ int hookPrinth(lua_State* L) {
     return 0;
 }
 
-/** カートを読み込むたびに Lua の状態が作り直されるので、そのつど printh を差し替える */
+bool isFile(const std::string& path) {
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+bool endsWith(const std::string& s, const std::string& end) {
+    return s.size() >= end.size() && s.compare(s.size() - end.size(), end.size(), end) == 0;
+}
+
+/**
+ * 別のカートを読み込むとき(load)の名前を、カートの置き場にあるファイルに合わせる。
+ * BBS のカートは「#intoruins_main-7」のように版の番号付きで呼ぶが、ダウンロードしたファイルには
+ * 番号がないことがある。そのまま見つからなければ、番号を外した名前、同じ名前で別の番号のファイルの順に探す
+ */
+std::string resolveCart(const std::string& requested) {
+    std::string name = !requested.empty() && requested[0] == '#' ? requested.substr(1) : requested;
+    size_t slash = g_cartPath.find_last_of('/');
+    std::string dir = slash == std::string::npos ? "." : g_cartPath.substr(0, slash);
+    auto found = [&](const std::string& n) -> std::string {
+        if (endsWith(n, ".p8") || endsWith(n, ".png")) return isFile(dir + "/" + n) ? n : "";
+        for (const char* ext : {".p8.png", ".p8"}) if (isFile(dir + "/" + n + ext)) return n + ext;
+        return "";
+    };
+    std::string hit = found(name);
+    if (!hit.empty()) return "";   // そのままで見つかる
+    std::string base = name;
+    size_t dash = base.find_last_of('-');
+    if (dash != std::string::npos && dash + 1 < base.size() &&
+        base.find_first_not_of("0123456789", dash + 1) == std::string::npos) base = base.substr(0, dash);
+    hit = found(base);
+    if (hit.empty()) {
+        if (DIR* d = opendir(dir.c_str())) {
+            while (dirent* e = readdir(d)) {
+                std::string f = e->d_name;
+                if (f.rfind(base + "-", 0) == 0 && (endsWith(f, ".p8.png") || endsWith(f, ".p8"))) { hit = f; break; }
+            }
+            closedir(d);
+        }
+    }
+    return hit;
+}
+
+/**
+ * load の代わり。名前を合わせ、次のフレームの切り替えとして予約する。
+ * fake-08 の load は、カートの Lua を実行している途中で次のカートを読み込み(Lua の状態を作り直す)、落ちる。
+ * 予約なら、いまのフレームが終わってから読み込まれる(START のメニューの「リセット」と同じ道)
+ */
+int hookLoad(lua_State* L) {
+    if (lua_gettop(L) < 1 || !lua_isstring(L, 1) || !_vm) return 0;
+    std::string requested = lua_tostring(L, 1);
+    std::string name = resolveCart(requested);
+    if (name.empty()) name = !requested.empty() && requested[0] == '#' ? requested.substr(1) : requested;
+#ifdef __ANDROID__
+    __android_log_print(ANDROID_LOG_INFO, "elfcore", "load: %s -> %s", requested.c_str(), name.c_str());
+#endif
+    (_vm->*get(VmBreadcrumb())) = lua_gettop(L) > 1 && lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+    if (lua_gettop(L) > 2 && lua_isstring(L, 3)) (_vm->*get(VmCartParam())) = lua_tostring(L, 3);
+    _vm->QueueCartChange(name);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+/** t[name] が fn でなければ差し替える(t はスタックの idx)。メタテーブル(読み取り専用の仕掛けなど)は通さない */
+void hookField(lua_State* L, int idx, const char* name, lua_CFunction fn) {
+    idx = lua_absindex(L, idx);
+    lua_pushstring(L, name);
+    lua_rawget(L, idx);
+    bool hooked = lua_tocfunction(L, -1) == fn;
+    lua_pop(L, 1);
+    if (hooked) return;
+    lua_pushstring(L, name);
+    lua_pushcfunction(L, fn);
+    lua_rawset(L, idx);
+}
+
+/**
+ * カートを読み込むたびに Lua の状態が作り直されるので、そのつど printh と load を差し替える。
+ * カートが使う関数は、読み込むときにサンドボックス(__cart_sandbox)に写されるので、そちらも差し替える
+ */
 void hookLua() {
     if (!_vm) return;
     lua_State* L = _vm->*get(VmLuaState());
     if (!L) return;
-    lua_getglobal(L, "printh");
-    bool hooked = lua_tocfunction(L, -1) == hookPrinth;
-    lua_pop(L, 1);
-    if (!hooked) lua_register(L, "printh", hookPrinth);
+    lua_pushglobaltable(L);
+    hookField(L, -1, "printh", hookPrinth);
+    hookField(L, -1, "load", hookLoad);
+    lua_pushstring(L, "__cart_sandbox");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) hookField(L, -1, "load", hookLoad);
+    lua_pop(L, 2);
 }
 
 void checkExit() {

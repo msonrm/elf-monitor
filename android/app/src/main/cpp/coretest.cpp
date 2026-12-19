@@ -1,6 +1,6 @@
 // coretest.cpp
 // 手元(Linux)での試験: カートを読み込み、決まった数だけ進めて、最後の絵を PPM に書き出す。
-//   coretest <カート> <出力.ppm> [フレーム数] [ボタンを押すフレーム:ボタン ...]
+//   coretest <カート> <出力.ppm> [フレーム数] [ボタンを押すフレーム:ボタン[:押す長さ] ...]
 #include <stdio.h>
 #include <sys/stat.h>
 #include <stdlib.h>
@@ -10,12 +10,13 @@
 #include "elfcore.h"
 
 int main(int argc, char** argv) {
-    if (argc < 3) { fprintf(stderr, "usage: coretest cart out.ppm [frames] [frame:buttons ...]\n"); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: coretest cart out.ppm [frames] [frame:buttons[:length] ...]\n"); return 2; }
     int frames = argc > 3 ? atoi(argv[3]) : 120;
-    std::vector<std::pair<int, unsigned>> presses;
+    struct Press { int frame; unsigned buttons; int length; };
+    std::vector<Press> presses;   // フレーム:ボタン[:押している長さ(既定 6)]
     for (int i = 4; i < argc; i++) {
-        int f; unsigned b;
-        if (sscanf(argv[i], "%d:%u", &f, &b) == 2) presses.push_back({f, b});
+        int f, len = 6; unsigned b;
+        if (sscanf(argv[i], "%d:%u:%d", &f, &b, &len) >= 2) presses.push_back({f, b, len});
     }
     printf("header=[%s]\n", elfcore::cartHeader(argv[1]).c_str());
     mkdir("coredata", 0777);   // カートの保存データ(cartdata)は、いまのフォルダの coredata に
@@ -25,7 +26,7 @@ int main(int argc, char** argv) {
     long audioTotal = 0; int peak = 0;
     for (int f = 0; f < frames; f++) {
         unsigned b = 0;
-        for (auto& p : presses) if (f >= p.first && f < p.first + 6) b |= p.second;
+        for (auto& p : presses) if (f >= p.frame && f < p.frame + p.length) b |= p.buttons;
         elfcore::run(b);
         std::string msg;
         if (elfcore::takeExit(&msg)) printf("exit at frame %d: [%s]\n", f, msg.c_str());

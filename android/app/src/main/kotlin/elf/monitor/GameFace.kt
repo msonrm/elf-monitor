@@ -45,13 +45,19 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
         color = Color.WHITE
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textAlign = Paint.Align.CENTER
-        textSize = 19f
+        textSize = 18f
     }
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0xb0, 0xb0, 0xb8)
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
-        textSize = 14f
+        textSize = 13.5f
+    }
+    private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(0x80, 0x80, 0x88)
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        textSize = 12f
     }
     private val msgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0xff, 0xf1, 0xe8)
@@ -97,7 +103,8 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
     }
 
     // ---------------------------------------------------------------- 一覧
-    private fun renderList(c: Canvas) {
+    /** sel: 選んでいるカート(確認用の書き出しでは、ほかのものも描く) */
+    fun renderList(c: Canvas, selIndex: Int = Game.selected) {
         val carts = Game.carts
         val cx = w / 2f
         if (carts.isEmpty()) {
@@ -106,15 +113,16 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
             c.drawTextCentered(".p8.png を入れてください", cx, h * 0.64f, hintPaint)
             return
         }
-        val sel = Game.selected.coerceIn(0, carts.size - 1)
+        val sel = selIndex.coerceIn(0, carts.size - 1)
+        if (selIndex != Game.selected) listPos = sel.toFloat()
         listPos = if (listPos.isNaN()) sel.toFloat() else listPos + (sel - listPos) * 0.4f
         if (kotlin.math.abs(sel - listPos) < 0.01f) listPos = sel.toFloat()
 
-        // カートの絵は少し小さくして、下に名前の欄を空ける
-        val cw = Carts.CART_W * CARD_SCALE
-        val ch = Carts.CART_H * CARD_SCALE
+        // カートの絵はそのままの大きさ(160x205)で上に寄せ、下の 85px に名前と何本目かを入れる
+        val cw = Carts.CART_W.toFloat()
+        val ch = Carts.CART_H.toFloat()
         val gap = 12f
-        val top = 12f
+        val top = 6f
         val first = kotlin.math.floor(listPos).toInt() - 1
         for (i in first..first + 3) {
             val f = carts.getOrNull(i) ?: continue
@@ -123,23 +131,22 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
             c.drawBitmap(image(f), null, RectF(x, top, x + cw, top + ch), if (i == sel) cardPaint else dim)
         }
 
-        // 名前の欄: ゲームの名前と 2 行目(作者など)、何本目か
+        // 名前の欄: ゲームの名前と 2 行目(作者など)。下の角丸の内側に入るよう、何本目かは小さく一番下に
         val info = Carts.info(carts[sel])
-        val maxW = w - 28f
-        val nameTop = top + ch + 26f
-        val fits = titlePaint.measureText(info.title) <= maxW
-        if (!fits && info.sub.isEmpty()) {
+        val maxW = w - 24f
+        val nameTop = top + ch + 24f
+        if (titlePaint.measureText(info.title) > maxW && info.sub.isEmpty()) {
             // 2 行目がなく名前が長いときは、名前を 2 行に分ける(語の切れ目で)
             var k = titlePaint.breakText(info.title, true, maxW, null)
             info.title.lastIndexOf(' ', k).takeIf { it > 0 }?.let { k = it }
             c.drawTextCentered(info.title.take(k).trim(), cx, nameTop, titlePaint)
-            c.drawTextCentered(fit(info.title.drop(k).trim(), titlePaint, maxW), cx, nameTop + 23f, titlePaint)
+            c.drawTextCentered(fit(info.title.drop(k).trim(), titlePaint, maxW), cx, nameTop + 21f, titlePaint)
         } else {
             c.drawTextCentered(fit(info.title, titlePaint, maxW), cx, nameTop, titlePaint)
-            if (info.sub.isNotEmpty()) c.drawTextCentered(fit(info.sub, subPaint, maxW), cx, nameTop + 21f, subPaint)
+            if (info.sub.isNotEmpty()) c.drawTextCentered(fit(info.sub, subPaint, maxW), cx, nameTop + 19f, subPaint)
         }
         c.drawTextCentered("${if (sel > 0) "◀  " else "    "}${sel + 1} / ${carts.size}${if (sel < carts.size - 1) "  ▶" else "    "}",
-                           cx, h - 30f, subPaint)
+                           cx, h - 13f, pagePaint)
     }
 
     /** 幅に入らなければ、後ろを … にする */
@@ -185,7 +192,5 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
     companion object {
         /** 「全体」の大きさ。240x296 の角丸(半径 50px ほど)の内側に、四隅まで入る */
         const val FIT_SIZE = 224
-        /** 一覧のカートの絵の大きさ(160x205 に掛ける) */
-        const val CARD_SCALE = 0.78f
     }
 }
