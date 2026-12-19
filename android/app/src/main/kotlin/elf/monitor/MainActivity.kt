@@ -240,7 +240,7 @@ class MainActivity : Activity() {
         root.addView(batteryView)
         root.addView(batteryButton)
 
-        root.addView(row(button("ログをコピー") { copyLog() }))
+        root.addView(row(button("ログをコピー") { copyLog() }, button("ライセンス") { showLicenses() }))
         logView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 11f
@@ -594,6 +594,25 @@ class MainActivity : Activity() {
         Game.refreshCarts(select = last)
         runOnUiThread { refresh() }
     }.start()
+
+    /** 表示「ゲーム」で使っている fake-08 などのライセンス文(assets/third_party_licenses.txt) */
+    private fun showLicenses() {
+        val text = try { assets.open("third_party_licenses.txt").bufferedReader().use { it.readText() } }
+                   catch (e: Exception) { "読めません: ${e.message}" }
+        val view = TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("使っているソフトウェア")
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("閉じる", null)
+            .show()
+    }
 
     private fun copyLog() {
         val cm = getSystemService(ClipboardManager::class.java)
