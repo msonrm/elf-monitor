@@ -24,7 +24,8 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
     private val big = Bitmap.createBitmap(GameCore.W * 2, GameCore.H * 2, Bitmap.Config.ARGB_8888)
     private val bigCanvas = Canvas(big)
     private val smallRect = Rect(0, 0, GameCore.W, GameCore.H)
-    private val nearest = Paint()                                   // ドットをそのまま大きくする
+    // ドットをそのまま大きくする。Android 9 からは Paint() でも補間がオンなので、はっきり切る
+    private val nearest = Paint().apply { isFilterBitmap = false }
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)            // 2 倍から縮めるときだけ補間する
     private val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 90 }
     private val cardPaint = Paint(Paint.FILTER_BITMAP_FLAG)
