@@ -127,8 +127,17 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
         val info = Carts.info(carts[sel])
         val maxW = w - 28f
         val nameTop = top + ch + 26f
-        c.drawTextCentered(fit(info.title, titlePaint, maxW), cx, nameTop, titlePaint)
-        if (info.sub.isNotEmpty()) c.drawTextCentered(fit(info.sub, subPaint, maxW), cx, nameTop + 21f, subPaint)
+        val fits = titlePaint.measureText(info.title) <= maxW
+        if (!fits && info.sub.isEmpty()) {
+            // 2 行目がなく名前が長いときは、名前を 2 行に分ける(語の切れ目で)
+            var k = titlePaint.breakText(info.title, true, maxW, null)
+            info.title.lastIndexOf(' ', k).takeIf { it > 0 }?.let { k = it }
+            c.drawTextCentered(info.title.take(k).trim(), cx, nameTop, titlePaint)
+            c.drawTextCentered(fit(info.title.drop(k).trim(), titlePaint, maxW), cx, nameTop + 23f, titlePaint)
+        } else {
+            c.drawTextCentered(fit(info.title, titlePaint, maxW), cx, nameTop, titlePaint)
+            if (info.sub.isNotEmpty()) c.drawTextCentered(fit(info.sub, subPaint, maxW), cx, nameTop + 21f, subPaint)
+        }
         c.drawTextCentered("${if (sel > 0) "◀  " else "    "}${sel + 1} / ${carts.size}${if (sel < carts.size - 1) "  ▶" else "    "}",
                            cx, h - 30f, subPaint)
     }
