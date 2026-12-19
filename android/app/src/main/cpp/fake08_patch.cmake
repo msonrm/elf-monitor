@@ -8,7 +8,7 @@
 # PICO-8 では、行の終わりで同じ行のものが全部終わる。そこで、同じ行で外側の 1 行 if / while が開いているあいだは、
 # 内側は行の終わりを残して外側に渡す。
 #
-# 2. picoluaapi.cpp: peek(addr, n) の n を 8192 までに絞っている。BBS には、それより長く読むカートがある
+# 2. picoluaapi.cpp: peek(addr, n) の n と poke(addr, ...) の値の数を 8192 までに絞っている。BBS には、それより長く読むカートがある
 #    (Into Ruins は 1 本目が上のメモリに残したデータを、2 本目が 10019 バイトまとめて読む)。PICO-8 0.2.5 からの上限 32767 にする。
 # 3. z8lua の lpico8lib.c: chr(...) も 8192 文字までに絞っている。32767 までにする
 #    (z8lua の新しい版では直っているが、fake-08 はまだ古い版を使っている)。
@@ -77,6 +77,9 @@ function(fake08_patched_api src dst)
     file(READ "${src}" API)
     z8_replace(API [=[numToReturn = tmpNumToReturn > 8192 ? 8192 : tmpNumToReturn;]=]
                    [=[numToReturn = tmpNumToReturn > 32767 ? 32767 : tmpNumToReturn;  /* elf-monitor: PICO-8 0.2.5+ allows 32767 (was 8192) */]=])
+    z8_replace(API [=[        if (effectiveNumArgs > 8192) {
+            effectiveNumArgs = 8192;]=] [=[        if (effectiveNumArgs > 32767) {  /* elf-monitor: PICO-8 0.2.5+ allows 32767 (was 8192) */
+            effectiveNumArgs = 32767;]=])
     file(WRITE "${dst}" "${API}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${src}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
 endfunction()
