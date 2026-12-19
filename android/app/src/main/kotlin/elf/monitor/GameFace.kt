@@ -103,8 +103,8 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
     }
 
     // ---------------------------------------------------------------- 一覧
-    /** sel: 選んでいるカート(確認用の書き出しでは、ほかのものも描く) */
-    fun renderList(c: Canvas, selIndex: Int = Game.selected) {
+    /** selIndex: 選んでいるカート。snap: 送りの動きをせず、その位置で描く(確認用の書き出し) */
+    fun renderList(c: Canvas, selIndex: Int = Game.selected, snap: Boolean = false) {
         val carts = Game.carts
         val cx = w / 2f
         if (carts.isEmpty()) {
@@ -114,7 +114,7 @@ class GameFace(private val ctx: Context, private val w: Int, private val h: Int)
             return
         }
         val sel = selIndex.coerceIn(0, carts.size - 1)
-        if (selIndex != Game.selected) listPos = sel.toFloat()
+        if (snap) listPos = sel.toFloat()
         listPos = if (listPos.isNaN()) sel.toFloat() else listPos + (sel - listPos) * 0.4f
         if (kotlin.math.abs(sel - listPos) < 0.01f) listPos = sel.toFloat()
 

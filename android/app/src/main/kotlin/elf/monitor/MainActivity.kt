@@ -465,7 +465,7 @@ class MainActivity : Activity() {
         for (i in Game.carts.indices.take(4)) {
             val c = android.graphics.Canvas(bmp)
             c.drawColor(android.graphics.Color.BLACK)
-            gf.renderList(c, i)
+            gf.renderList(c, i, snap = true)
             save("game_list_$i")
         }
         gf.renderNotice(android.graphics.Canvas(bmp), Game.Notice("Slimeclimb",

@@ -83,7 +83,8 @@ object Carts {
 
     /**
      * カートの名前と 2 行目。PICO-8 と同じく、コードの先頭のコメント 2 行から取る(なければファイル名)。
-     * PICO-8 のコードでは小文字が大きい字に見えるので、「iNTO rUINS」のように大文字が多いときは大小を入れ替える
+     * PICO-8 のコードでは小文字が大きい字、大文字が小さい字に見えるので、「iNTO rUINS」「BY ERIC」のように
+     * 大文字が多いときは大小を入れ替える
      */
     fun info(file: File): Info {
         val key = "${file.path}:${file.lastModified()}"
@@ -99,7 +100,7 @@ object Carts {
     private fun picoCase(s: String): String {
         val upper = s.count { it in 'A'..'Z' }
         val lower = s.count { it in 'a'..'z' }
-        if (lower == 0 || upper <= lower) return s
+        if (upper <= lower) return s
         return s.map { if (it.isUpperCase()) it.lowercaseChar() else it.uppercaseChar() }.joinToString("")
     }
 
