@@ -210,7 +210,7 @@ class MainActivity : Activity() {
             })
             addView(TextView(this@MainActivity).apply {
                 textSize = 13f
-                text = "背面カメラの映像をモニタに映します。撮影中は、音量ボタンがシャッターになります" +
+                text = "背面カメラの映像を、鏡のように左右を反転してモニタに映します（写真は反転しません）。撮影中は、音量ボタンがシャッターになります" +
                        "（表示の切り替えは ◀▶ で。切り替えると撮影は終わります）。スマホの画面が消えると、撮影は終わります。" +
                        "写真は「Pictures/Elf Monitor」に保存されます。"
             })
@@ -228,7 +228,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> Settings.setAutoStart(this@MainActivity, on) }
         })
         root.addView(CheckBox(this).apply {
-            text = "左右反転（モニタのスイッチが Mirror のとき）"
+            text = "左右反転（モニタの絵が裏返しに映るとき）"
             isChecked = Settings.mirror(this@MainActivity)
             setOnCheckedChangeListener { _, on ->
                 Settings.setMirror(this@MainActivity, on)

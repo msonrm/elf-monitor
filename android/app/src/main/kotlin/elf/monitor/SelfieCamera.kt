@@ -6,7 +6,8 @@
 //   - スマホの画面が消えたら、撮影を終える(Android 上は続けられるが、画面を消したまま
 //     こっそり撮れてしまうので、わざと止める)
 //   - セルフタイマー(設定でオン): シャッターを押すと、映像に 3・2・1 を重ねて 3 秒後に撮る
-//   - プレビューは 320x240 くらいの小さい YUV を受け取り、回転・切り抜きしながら直接 ARGB にする
+//   - プレビューは 320x240 くらいの小さい YUV を受け取り、回転・切り抜き・左右反転しながら直接 ARGB にする。
+//     写る本人が見るので、鏡のように左右を反転する(重ねる文字と、保存する写真は反転しない)
 //   - 写真は最大の大きさの JPEG で撮り、「Pictures/Elf Monitor」に保存する
 package elf.monitor
 
@@ -102,7 +103,7 @@ class SelfieCamera(
     @Volatile private var closed = false
     private var lastShutter = 0L
 
-    // 出力の 1 画素ごとに、カメラの YUV のどこを読むか(回転・切り抜き・縮小をまとめて表を引くだけにする)
+    // 出力の 1 画素ごとに、カメラの YUV のどこを読むか(回転・切り抜き・縮小・左右反転をまとめて表を引くだけにする)
     private var yIdx = IntArray(0)
     private var uIdx = IntArray(0)
     private var vIdx = IntArray(0)
@@ -247,7 +248,7 @@ class SelfieCamera(
                 270 -> (w - 1 - ry) to rx
                 else -> rx to ry
             }
-            val i = oy * outW + ox
+            val i = oy * outW + (outW - 1 - ox)   // 鏡のように左右を反転する
             yIdx[i] = sy * yP.rowStride + sx * yP.pixelStride
             uIdx[i] = (sy / 2) * uP.rowStride + (sx / 2) * uP.pixelStride
             vIdx[i] = (sy / 2) * vP.rowStride + (sx / 2) * vP.pixelStride

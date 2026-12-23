@@ -10,7 +10,8 @@ object Settings {
     fun faceIndex(ctx: Context): Int = prefs(ctx).getInt("face", 0)
     fun setFaceIndex(ctx: Context, i: Int) = prefs(ctx).edit().putInt("face", i).apply()
 
-    /** 左右反転(モニタのスイッチが Mirror のとき、絵が裏返しに映るのを打ち消す) */
+    /** 左右反転(モニタの絵が裏返しに映るとき、それを打ち消す)。スイッチの位置だけでは裏返しかどうか決まらない:
+     *  映しているあいだに ON から Mirror へ動かすと裏返り、最初から Mirror で電源を入れたときは裏返らない */
     fun mirror(ctx: Context): Boolean = prefs(ctx).getBoolean("mirror", false)
     fun setMirror(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("mirror", on).apply()
 
